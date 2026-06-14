@@ -2074,7 +2074,8 @@ class BackendClient {
     /// returns nil on ANY failure (offline, non-200, unparseable id) — the
     /// session works identically without a backend row.
     func createDailyFocus(localDate: String, title: String, intentText: String?,
-                          linkedIntentionId: UUID?, createdVia: String) async -> UUID? {
+                          linkedIntentionId: UUID?, createdVia: String,
+                          targetMinutes: Int? = nil) async -> UUID? {
         guard let url = URL(string: "\(baseURL)/daily_focus") else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -2090,6 +2091,9 @@ class BackendClient {
         }
         if let linkedIntentionId {
             body["linked_intention_id"] = linkedIntentionId.uuidString
+        }
+        if let targetMinutes {
+            body["target_minutes"] = targetMinutes
         }
         do {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -2169,6 +2173,74 @@ class BackendClient {
             return (response as? HTTPURLResponse)?.statusCode == 200
         } catch {
             return false
+        }
+    }
+
+    // MARK: - Conversational Coach (Plan-it chat)
+
+    /// One turn in a coach planning thread. `role` is "user" | "coach".
+    struct CoachChatTurn {
+        let role: String
+        let content: String
+    }
+
+    /// A concrete focus the coach proposes once the conversation converges.
+    /// Accepting it creates a Daily Focus + starts a floored session.
+    struct CoachProposedFocus {
+        let title: String
+        let intentText: String
+        let targetMinutes: Int
+    }
+
+    /// POST /coach/chat — the "Plan it → chat" planning conversation. Send the
+    /// full thread oldest-first (last entry is the newest user message); the
+    /// backend (DeepSeek) replies and, once it has enough to commit to, returns
+    /// a `proposed_focus`.
+    ///
+    /// Returns nil on ANY failure (non-200, parse error, offline, timeout) so
+    /// the UI can show a gentle "couldn't reach coach" line inline. ~25s
+    /// timeout (DeepSeek is slow on the first reasoning turn).
+    func coachChat(messages: [CoachChatTurn]) async -> (reply: String, proposed: CoachProposedFocus?)? {
+        guard let url = URL(string: "\(baseURL)/coach/chat") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        request.timeoutInterval = 25
+
+        let body: [String: Any] = [
+            "messages": messages.map { ["role": $0.role, "content": $0.content] }
+        ]
+
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, isSuccess(http.statusCode),
+                  let json = parseJSON(data),
+                  let reply = (json["reply"] as? String)?
+                      .trimmingCharacters(in: .whitespacesAndNewlines),
+                  !reply.isEmpty else {
+                return nil
+            }
+
+            var proposed: CoachProposedFocus? = nil
+            if let pf = json["proposed_focus"] as? [String: Any] {
+                let title = (pf["title"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let intentText = (pf["intent_text"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? title
+                let target = pf["target_minutes"] as? Int ?? 0
+                // Only surface a proposal that's actually actionable.
+                if !title.isEmpty {
+                    proposed = CoachProposedFocus(
+                        title: title,
+                        intentText: intentText.isEmpty ? title : intentText,
+                        targetMinutes: target > 0 ? target : 0)
+                }
+            }
+            return (reply, proposed)
+        } catch {
+            return nil
         }
     }
 
