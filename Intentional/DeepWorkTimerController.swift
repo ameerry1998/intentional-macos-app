@@ -146,6 +146,14 @@ struct CoachCardData {
     var onChipTap: ((CoachCardChip) -> Void)? = nil
     var onNotSure: (() -> Void)? = nil
 
+    /// Plan-it chat path (conversational coach). When the user has typed free
+    /// text, the primary button becomes "Plan it →" and calls `onPlan(typed)`
+    /// instead of `onStart` — it opens a planning chat rather than starting a
+    /// session. `onNotSure` also routes here (with "" seed). Defaulted nil so
+    /// `.confirm`/`.rescue` call sites compile unchanged; when nil, the card
+    /// falls back to the original "Start 25 min" → onStart behavior.
+    var onPlan: ((String) -> Void)? = nil
+
     /// Extra card height the chip rows (+ "I'm not sure") need on
     /// `.planPrompt`. Used by both the window sizing and the SwiftUI frame.
     var planPromptExtraHeight: CGFloat {
@@ -2714,7 +2722,12 @@ struct DeepWorkTimerView: View {
 
             Spacer(minLength: 0)
 
-            // CTA row: primary + quiet secondary
+            // CTA row: primary + quiet secondary.
+            // Plan-it: when free text is present AND onPlan is wired, the
+            // primary becomes "Plan it →" and opens the chat instead of
+            // starting a session. Empty field falls back to "Start 25 min".
+            let planMode = !noFieldStyle && !inputEmpty
+                && viewModel.coachCardData?.onPlan != nil
             HStack(spacing: 12) {
                 Button(action: {
                     guard !viewModel.coachCardBusy else { return }
@@ -2722,12 +2735,17 @@ struct DeepWorkTimerView: View {
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     // No-field styles (.confirm/.rescue) acknowledge without text.
                     guard noFieldStyle || !task.isEmpty else { return }
-                    viewModel.coachCardData?.onStart(task)
+                    if planMode {
+                        viewModel.coachCardData?.onPlan?(task)
+                    } else {
+                        viewModel.coachCardData?.onStart(task)
+                    }
                 }) {
-                    Text(viewModel.coachCardData?.primaryTitle
+                    Text(planMode ? "Plan it →"
+                         : (viewModel.coachCardData?.primaryTitle
                          ?? (isConfirm ? "End session"
                              : (isRescue ? "Okay"
-                                : (viewModel.coachCardBusy ? "Starting…" : "Start 25 min"))))
+                                : (viewModel.coachCardBusy ? "Starting…" : "Start 25 min")))))
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
