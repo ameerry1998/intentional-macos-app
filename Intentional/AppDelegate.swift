@@ -1859,14 +1859,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// best-effort backend daily_focus row → optimistic local activation →
     /// POST /focus/toggle → rollback + in-card error on backend failure.
     private func startDailyFocusSession(title: String, linkedIntentionId: UUID?,
-                                        via: String, floorMinutes: Int = 25) {
+                                        via: String, floorMinutes: Int = 25,
+                                        intentText: String? = nil,
+                                        targetMinutes: Int? = nil) {
         Task { [weak self] in
             guard let self else { return }
             // Best-effort backend row (nil offline — the session works
             // identically without it; DailyFocusClient degrades gracefully).
+            // `targetMinutes` is the daily goal carried on the daily_focus row
+            // (from the coach's proposed focus); `floorMinutes` is the session
+            // commitment floor — two different concepts.
             let dfId = await DailyFocusClient.create(
                 title: title, linkedIntentionId: linkedIntentionId,
-                via: via, backend: self.backendClient)
+                via: via, backend: self.backendClient,
+                intentText: intentText, targetMinutes: targetMinutes)
             // Optimistic local activation (instant pill + enforcement via the
             // onStateChanged fanout).
             await MainActor.run {
@@ -1960,8 +1966,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         data.onChipTap = { [weak self] chip in
             self?.handleCoachCardChip(decisionId: decisionId, chip: chip)
         }
+        // Conversational coach: typed free text → open the planning chat
+        // (seeded with that text) instead of starting a session immediately.
+        data.onPlan = { [weak self] typed in
+            self?.openCoachChat(seed: typed, decisionId: decisionId)
+        }
+        // "I'm not sure" now also opens the chat fresh (empty seed) — it's a
+        // planning conversation, not an instant sort-it-out session.
         data.onNotSure = { [weak self] in
-            self?.handleCoachCardNotSure(decisionId: decisionId)
+            self?.openCoachChat(seed: "", decisionId: decisionId)
         }
         let presented = pill.showCoachCard(data: data)
         if presented {
@@ -2161,6 +2174,101 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         postLog("🧭 Coach card: not sure — starting 10-min sort-it-out session")
         startDailyFocusSession(title: "Sort out the day", linkedIntentionId: nil,
                                via: "coach_card", floorMinutes: 10)
+    }
+
+    // MARK: - Conversational Coach (Plan-it chat)
+
+    /// Open the planning chat thread. If `seed` is non-empty it becomes the
+    /// first user message and we immediately fire the first coachChat() turn;
+    /// if empty (the 🤷 path) we open with a single coach prompt and wait for
+    /// the user to type. `decisionId` (when present) gets a "tapped_start"
+    /// outcome when a focus is accepted and "dismissed" on close.
+    @MainActor
+    func openCoachChat(seed: String, decisionId: String?) {
+        guard let pill = focusMonitor?.deepWorkTimerController else { return }
+
+        let trimmedSeed = seed.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let chat = CoachChatData(
+            messages: [],
+            onSend: { _ in },          // replaced below (needs `chat` capture)
+            onAcceptProposed: { _ in },
+            onClose: { }
+        )
+
+        // Close: dismiss + report "dismissed" once (only if nothing accepted).
+        chat.onClose = { [weak self, weak chat] in
+            self?.focusMonitor?.deepWorkTimerController?.dismissCoachChat()
+            self?.postLog("🧭 Coach chat: closed")
+            if let id = decisionId {
+                self?.postCoachDecisionOutcome(id, "dismissed")
+            }
+            chat?.proposed = nil
+        }
+
+        // Accept proposed focus: create the daily focus + start the session,
+        // carrying its title/intent/target. Report "tapped_start" once.
+        chat.onAcceptProposed = { [weak self] proposed in
+            self?.focusMonitor?.deepWorkTimerController?.dismissCoachChat()
+            if let id = decisionId {
+                self?.postCoachDecisionOutcome(id, "tapped_start")
+            }
+            self?.postLog("🧭 Coach chat: accepted proposed focus \"\(proposed.title)\" (target \(proposed.targetMinutes)m)")
+            self?.startDailyFocusSession(
+                title: proposed.title, linkedIntentionId: nil,
+                via: "coach_chat",
+                intentText: proposed.intentText,
+                targetMinutes: proposed.targetMinutes > 0 ? proposed.targetMinutes : nil)
+        }
+
+        // Send: append the user turn + fire the next coachChat() turn.
+        chat.onSend = { [weak self, weak chat] text in
+            guard let chat = chat else { return }
+            chat.errorText = nil
+            chat.messages.append(.init(role: "user", content: text))
+            self?.runCoachChatTurn(chat)
+        }
+
+        if !trimmedSeed.isEmpty {
+            chat.messages.append(.init(role: "user", content: trimmedSeed))
+        }
+
+        _ = pill.showCoachChat(data: chat)
+        postLog("🧭 Coach chat opened (seed: \(trimmedSeed.isEmpty ? "—" : "\"\(trimmedSeed.prefix(40))\""))")
+
+        if trimmedSeed.isEmpty {
+            // 🤷 path: no seed — show a gentle opener and wait for the user.
+            chat.messages.append(.init(
+                role: "coach",
+                content: "Let's figure out what's worth your focus right now. What's on your mind?"))
+        } else {
+            // Seeded — fire the first turn against the seed immediately.
+            runCoachChatTurn(chat)
+        }
+    }
+
+    /// Fire one coachChat() network turn for the given thread: set the typing
+    /// indicator, POST the full thread, append the coach reply + any proposed
+    /// focus, and surface a gentle inline error on failure.
+    @MainActor
+    private func runCoachChatTurn(_ chat: CoachChatData) {
+        chat.isAwaitingReply = true
+        let thread = chat.messages
+        Task { [weak self, weak chat] in
+            let result = await self?.backendClient?.coachChat(messages: thread)
+            await MainActor.run {
+                guard let chat = chat else { return }
+                chat.isAwaitingReply = false
+                guard let result = result else {
+                    chat.errorText = "Couldn't reach your coach. Check your connection and try again."
+                    return
+                }
+                chat.messages.append(.init(role: "coach", content: result.reply))
+                if let proposed = result.proposed {
+                    chat.proposed = proposed
+                }
+            }
+        }
     }
 
     func startFocusSession(profileIds: [UUID], intention: String?, aiEnabled: Bool, triggeredByPuck: Bool) {
