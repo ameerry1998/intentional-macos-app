@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>v7 — the coach's tools, as UI</title>
+<style>
+  :root { --bg:#0a0c0a; --warm:#FF7A2E; --warm3:#FFB347; --grad:linear-gradient(160deg,#FF4D5E 0%,#FF7A2E 55%,#FFB347 100%); --t1:#f7f8f8; --t2:rgba(255,255,255,.62); --t3:rgba(255,255,255,.38); --b1:rgba(255,255,255,.07); --b2:rgba(255,255,255,.13); --green:#5dbf7a; --red:#e05d5d; --font:"Nunito",-apple-system,sans-serif; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#000; color:var(--t1); font-family:var(--font); padding:28px 18px 80px; }
+  .wrap { max-width:1100px; margin:0 auto; }
+  h1 { font-size:23px; margin-bottom:4px; } h1 em { color:var(--warm); font-style:normal; }
+  .lead { color:var(--t2); font-size:13.5px; margin-bottom:30px; max-width:760px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:26px; }
+  .moment { }
+  .label { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--warm); font-weight:800; margin-bottom:3px; }
+  .when { color:var(--t3); font-size:12px; margin-bottom:10px; }
+
+  /* the pill — all coach UI is the pill in different sizes */
+  .pill { background:#101310; border:1px solid var(--b2); border-radius:18px; padding:16px 18px; box-shadow:0 14px 44px rgba(0,0,0,.65); position:relative; overflow:hidden; }
+  .pill::before { content:""; position:absolute; inset:0 0 auto 0; height:2px; background:var(--grad); }
+  .msg { font-size:14px; line-height:1.45; margin-bottom:12px; }
+  .msg b { color:var(--warm3); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .btn { background:var(--grad); border:none; color:#1a1110; font-weight:800; font-size:12.5px; padding:8px 16px; border-radius:99px; cursor:pointer; font-family:var(--font); }
+  .ghost { background:transparent; border:1px solid var(--b2); color:var(--t2); font-size:12.5px; font-weight:700; padding:8px 14px; border-radius:99px; cursor:pointer; font-family:var(--font); }
+  .quiet { color:var(--t3); font-size:12px; cursor:pointer; padding:8px 4px; }
+  .mini { font-size:11.5px; color:var(--t3); margin-top:9px; }
+
+  .timerline { display:flex; align-items:baseline; gap:10px; }
+  .timerline .t { font-size:30px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .timerline .g { color:var(--t2); font-size:13px; }
+
+  .chat { display:flex; flex-direction:column; gap:8px; }
+  .bubble { max-width:85%; padding:9px 13px; border-radius:13px; font-size:13px; line-height:1.4; }
+  .bubble.user { align-self:flex-end; background:#1d222b; color:var(--t1); border-bottom-right-radius:4px; }
+  .bubble.coach { align-self:flex-start; background:rgba(255,122,46,.10); border:1px solid rgba(255,122,46,.25); border-bottom-left-radius:4px; }
+  .chatin { display:flex; gap:8px; margin-top:10px; }
+  .chatin input { flex:1; background:#0d100d; border:1px solid var(--b1); border-radius:99px; color:var(--t1); font-size:12.5px; padding:9px 14px; outline:none; font-family:var(--font); }
+
+  .ws-list { background:#0d100d; border:1px solid var(--b1); border-radius:10px; padding:10px 13px; font-size:12.5px; color:var(--t2); margin-bottom:12px; }
+  .ws-list div { padding:3px 0; }
+  .ws-list .x { color:var(--t3); }
+
+  .badge-def { display:inline-block; font-size:10px; font-weight:800; letter-spacing:.06em; padding:2px 8px; border-radius:99px; background:rgba(139,147,167,.16); color:#aab2c5; margin-left:8px; vertical-align:2px; }
+  .full { grid-column:1 / -1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>The coach's tools — <em>every moment, as it renders</em></h1>
+<div class="lead">All coach UI is one surface: <b style="color:#FFB347">the pill</b>, expanding to fit the moment. No new windows, no dashboard popups. Buttons here are clickable for feel. Order = a day's arc.</div>
+
+<div class="grid">
+
+  <div class="moment">
+    <div class="label">start_session · starter mode</div>
+    <div class="when">2:05pm — thrashing between apps, no session (rescue)</div>
+    <div class="pill">
+      <div class="msg">Happens to everyone. <b>Ten minutes, anything counts</b> — just open the recruiter spreadsheet.</div>
+      <div class="row"><button class="btn" onclick="this.textContent='● 10:00 running'">Start the 10</button><button class="ghost">Real break instead</button><span class="quiet">not now</span></div>
+      <div class="mini">starter sessions: nudges off, no drift-scoring for the first 10 min</div>
+    </div>
+  </div>
+
+  <div class="moment">
+    <div class="label">extend_session</div>
+    <div class="when">2:15pm — the starter just ended, they're still typing</div>
+    <div class="pill">
+      <div class="timerline"><div class="t">10:00</div><div class="g">done · recruiter emails</div></div>
+      <div class="msg" style="margin-top:8px">You're moving. <b>Keep going?</b></div>
+      <div class="row"><button class="btn" onclick="this.textContent='+15 added'">+15 minutes</button><button class="ghost">Stop here — credit the 10</button></div>
+    </div>
+  </div>
+
+  <div class="moment">
+    <div class="label">credit_session</div>
+    <div class="when">10:57am — 25 steady minutes in Figma, no session running</div>
+    <div class="pill">
+      <div class="msg">You've been deep in Figma since 10:32. <b>Count it toward Ship v1?</b></div>
+      <div class="row"><button class="btn" onclick="this.textContent='✓ 25 min credited'">Count it</button><span class="quiet">don't</span></div>
+      <div class="mini">credited time fills the contract meter + earns scroll like any session</div>
+    </div>
+  </div>
+
+  <div class="moment">
+    <div class="label">revise_contract</div>
+    <div class="when">4:10pm — contract is 3h, progress 1h, day clearly not cooperating</div>
+    <div class="pill">
+      <div class="msg">3 hours isn't happening today — that's fine, Tuesdays are like this. <b>One real hour instead?</b> Renegotiated and kept beats heroic and broken.</div>
+      <div class="row"><button class="btn" onclick="this.textContent='✓ new deal: 1h'">Deal — 1 hour</button><button class="ghost">Keep the 3h</button><span class="quiet">end my day</span></div>
+    </div>
+  </div>
+
+  <div class="moment">
+    <div class="label">set_anchor</div>
+    <div class="when">12:40pm — 3h since the last real break, mid-flow ending</div>
+    <div class="pill">
+      <div class="msg">That's three hours straight. Go eat something real. <b>I'll check on you at 1:30.</b></div>
+      <div class="row"><button class="btn" onclick="this.textContent='✓ see you at 1:30'">Okay</button><span class="quiet">5 more minutes</span></div>
+      <div class="mini">1:30pm, the pill returns: "Welcome back. Pick up the emails where you left off?"</div>
+    </div>
+  </div>
+
+  <div class="moment">
+    <div class="label">prepare_workspace</div>
+    <div class="when">9:01am — tapped "Start" on the morning ask</div>
+    <div class="pill">
+      <div class="msg"><b>Want me to set the desk?</b></div>
+      <div class="ws-list">
+        <div>↗ open Figma — landing page file</div>
+        <div>↗ open recruiter spreadsheet</div>
+        <div class="x">✕ close 11 tabs + Slack (review first)</div>
+      </div>
+      <div class="row"><button class="btn" onclick="this.textContent='✓ desk is set'">Set it</button><button class="ghost">Just start the timer</button></div>
+    </div>
+  </div>
+
+  <div class="moment">
+    <div class="label">park_thought / surface_parked</div>
+    <div class="when">in-session capture · resurfaced at the right moment</div>
+    <div class="pill">
+      <div class="timerline"><div class="t">17:22</div><div class="g">recruiter emails</div></div>
+      <div class="chatin"><input placeholder="stray thought? park it ↵" onkeydown="if(event.key==='Enter'&&this.value.trim()){this.value='';this.placeholder='✓ parked — back to work'}"></div>
+      <div class="mini" style="margin-top:10px">Tuesday, in Gmail: <i>"You parked 'reply to Stripe' — you're in the right place for it now."</i></div>
+    </div>
+  </div>
+
+  <div class="moment">
+    <div class="label">nudge</div>
+    <div class="when">2:07pm — 14 min of YouTube, contract short, caps available</div>
+    <div class="pill">
+      <div class="msg">You're <b>1h 25m from the 3 hours you wanted</b> on pipelines — and 2pm YouTube is usually how the afternoon disappears.</div>
+      <div class="row"><button class="btn">Start a 25</button><span class="quiet">later</span></div>
+    </div>
+  </div>
+
+  <div class="moment full">
+    <div class="label">open_conversation</div>
+    <div class="when">2:40pm — they typed to the coach</div>
+    <div class="pill" style="max-width:560px">
+      <div class="chat">
+        <div class="bubble user">i can't focus anymore today</div>
+        <div class="bubble coach">You did 1h 40m already — today isn't a zero. What's it feel like: tired, bored, or is the next step just too big?</div>
+        <div class="bubble user">the outreach thing feels huge idk where to start</div>
+        <div class="bubble coach">Then we shrink it. Smallest version: open the spreadsheet and write ONE name. Ten minutes, that's the whole job. Want it?</div>
+      </div>
+      <div class="chatin"><input placeholder="message your coach…"><button class="btn">↵</button></div>
+    </div>
+  </div>
+
+  <div class="moment">
+    <div class="label">celebrate</div>
+    <div class="when">5:20pm — revised contract met</div>
+    <div class="pill" style="text-align:center">
+      <div class="msg" style="font-size:16px"><b>Deal's done.</b> 2h 05m on pipelines — the week's back on pace.<br><span style="color:var(--t2);font-size:13px">The evening's yours. Scroll's guilt-free.</span></div>
+      <div class="mini">confetti (we already ship Lottie) · diary gets written tonight · tomorrow opens with this story</div>
+    </div>
+  </div>
+
+  <div class="moment">
+    <div class="label">shield_phone <span class="badge-def">deferred — phone cycle</span></div>
+    <div class="when">9:43am — Mac session running, Instagram opened on iPhone</div>
+    <div class="pill">
+      <div class="msg">📱 <b>Phone's covered too.</b> Instagram shields until your session ends (you asked me to).</div>
+      <div class="row"><span class="quiet">change this in Rules</span></div>
+      <div class="mini">standing pre-consent, set once — the agent never decides this alone</div>
+    </div>
+  </div>
+
+</div>
+</div>
+</body>
+</html>

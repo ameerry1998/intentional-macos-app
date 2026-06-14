@@ -1,0 +1,63 @@
+<h2>The Spec — Daily Focus + Coach With Hands</h2>
+<p class="subtitle">Committed to docs/superpowers/specs/2026-06-12-daily-focus-and-coach-powers-design.md · review and say "go" in the terminal</p>
+
+<div class="section">
+  <div class="mockup">
+    <div class="mockup-header">Why — your actual day today (the evidence)</div>
+    <div class="mockup-body" style="font-size:14px;">
+      The coach made 41 decisions today. At <b>11:58</b> it wrote the right nudge — muzzled (shadow mode). At <b>12:08</b> its one live card fired; you typed <i>"Idk what to do"</i> → became a permanent Weekly Goal + a 9-min dead session → coach read "plan set" and <b>went silent all afternoon</b>. All 10 block rules were off. Your verdict: <i>"an agent that sends one message and then shuts up is powerless."</i> This spec is the fix.
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>The five pieces</h3>
+  <div style="display:flex;flex-direction:column;gap:10px;font-size:14px;">
+    <div style="border:1px solid #6ee7a0;border-radius:10px;padding:14px;">
+      <b>1 · Daily Focus</b> — a today-only commitment. What you type/tap lives on the Today page and the pill, scores your screen against it, and <b>expires at midnight</b>. It is never a Weekly Goal — promoting it is one explicit tap, the only path from typed text to a goal. Several sessions can run against it across the day.
+    </div>
+    <div style="border:1px solid #6ee7a0;border-radius:10px;padding:14px;">
+      <b>2 · Real sessions</b> — every session has a planned length (default 50 min). Pill counts down to the real end — never 23:59. At zero: "+25 more" or "done," and it genuinely ends. Survives app restarts. Visible on Today, killable from the pill. <span style="opacity:.6">Kills all 5 diagnosed bugs (midnight timer, the wedge, invisible/unkillable sessions, restart vanish).</span>
+    </div>
+    <div style="border:1px solid #6ee7a0;border-radius:10px;padding:14px;">
+      <b>3 · Card v2</b> — presets always there: <b>🎯 My weekly goals · 🤷 I'm not sure</b> + top suggestion when the coach has context + typing as fallback. "I'm not sure" → real proposals from your data, or the 10-min sort-it-out session. Up to 3 short turns, converges on a chip. <b>Nothing exists until you tap.</b>
+    </div>
+    <div style="border:1px solid #f38b5c;border-radius:10px;padding:14px;">
+      <b>4 · Coach powers (tighten-only)</b>
+      <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:13px;">
+        <tr><td style="padding:4px;">🗣 Speak (nudge/rescue UNMUTED — bench already passed)</td><td style="padding:4px;opacity:.7;">Soft+</td></tr>
+        <tr><td style="padding:4px;">🛑 Summon non-skippable overlay after ~20–30 min accumulated drift</td><td style="padding:4px;opacity:.7;">Standard+</td></tr>
+        <tr><td style="padding:4px;">⏱ Soft-close the drifting tab (5-s countdown)</td><td style="padding:4px;opacity:.7;">Standard+</td></tr>
+        <tr><td style="padding:4px;">🔒 Distractions locked until you declare a focus</td><td style="padding:4px;opacity:.7;">Strict</td></tr>
+        <tr><td style="padding:4px;opacity:.5;">Never: unlock · soften · mint allowance · end sessions · message partner</td><td style="padding:4px;opacity:.5;">—</td></tr>
+      </table>
+      <div style="margin-top:6px;opacity:.7;">Your strictness dial = its max force. Charter v3: drift <b>accumulates</b> (no more 6-min amnesia) and a dead session never counts as "planned." Every new power is bench-gated to zero wrong-acts before going live.</div>
+    </div>
+    <div style="border:1px solid #6ee7a0;border-radius:10px;padding:14px;">
+      <b>5 · Today page + ambient state</b> — Today's Focus slot · self-filling day timeline with coach markers (including ignored ones) · tonight's reckoning line. Pill gets the persistent "unplanned · earning nothing" state. Plus the loud <b>"nothing is blocked"</b> banner so today's silent disarm can never happen invisibly again.
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="mockup">
+    <div class="mockup-header">Build order + what I need from you</div>
+    <div class="mockup-body" style="font-size:14px;">
+      <b>Slice 1</b> session model (everything stands on it) → <b>Slice 2</b> unmute + Standard powers → <b>Slice 3</b> Strict lock + Today page.<br><br>
+      <b>Defaults I chose — correct me if wrong:</b> your dial starts at <b>Standard</b> · 50-min work / 10-min sort-out sessions · daily focus expires at midnight.<br><br>
+      Also logged as follow-up: restore the Opal-style Blocks page as the Rules tab UI.
+    </div>
+  </div>
+</div>
+
+<h3>Verdict?</h3>
+<div class="options">
+  <div class="option" data-choice="go" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content"><h3>Go — write the plan and start building slice 1</h3><p>Defaults accepted.</p></div>
+  </div>
+  <div class="option" data-choice="changes" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content"><h3>Changes first</h3><p>Tell me in the terminal what to adjust.</p></div>
+  </div>
+</div>

@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Intentional — the new daily loop, full tour</title>
+<style>
+  :root {
+    --bg:#0a0c0a; --panel:#111411; --card:#161916;
+    --warm-1:#FF4D5E; --warm-2:#FF7A2E; --warm-3:#FFB347;
+    --grad:linear-gradient(160deg,#FF4D5E 0%,#FF7A2E 55%,#FFB347 100%);
+    --t1:#f7f8f8; --t2:rgba(255,255,255,.62); --t3:rgba(255,255,255,.36);
+    --b1:rgba(255,255,255,.07); --b2:rgba(255,255,255,.12);
+    --green:#5dbf7a; --red:#e05d5d;
+    --font:"Nunito",-apple-system,BlinkMacSystemFont,"SF Pro",sans-serif;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#000; color:var(--t1); font-family:var(--font); padding:24px 18px 80px; }
+  .wrap { max-width:1080px; margin:0 auto; }
+  h1 { font-size:26px; margin-bottom:6px; } h1 em { color:var(--warm-2); font-style:normal; }
+  .lead { color:var(--t2); font-size:14px; margin-bottom:22px; max-width:760px; }
+  .toc { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:34px; position:sticky; top:0; background:#000; padding:10px 0; z-index:5; }
+  .toc a { color:var(--t2); border:1px solid var(--b2); border-radius:99px; padding:7px 14px; font-size:12.5px; text-decoration:none; }
+  .toc a:hover { border-color:var(--warm-2); color:var(--warm-3); }
+  h2.sec { font-size:19px; margin:46px 0 6px; scroll-margin-top:70px; }
+  h2.sec .n { color:var(--warm-2); }
+  .secsub { color:var(--t3); font-size:13px; margin-bottom:16px; max-width:760px; }
+
+  /* app window (from v1 prototype) */
+  .window { background:var(--bg); border:1px solid var(--b1); border-radius:14px; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.6); }
+  .titlebar { height:34px; background:#0d0f0d; display:flex; align-items:center; padding:0 12px; gap:7px; border-bottom:1px solid var(--b1); }
+  .dot { width:11px; height:11px; border-radius:50%; background:#2c2f2c; }
+  .titlebar span { color:var(--t3); font-size:12px; margin-left:8px; }
+  .frame { display:flex; min-height:600px; }
+  .sidebar { width:172px; background:var(--panel); border-right:1px solid var(--b1); padding:16px 10px; display:flex; flex-direction:column; }
+  .brand { color:var(--warm-2); font-weight:800; font-size:14px; padding:0 8px 14px; }
+  .nav { display:flex; flex-direction:column; gap:2px; }
+  .nav a { color:var(--t2); text-decoration:none; font-size:13px; padding:7px 10px; border-radius:8px; }
+  .nav a.active { background:rgba(255,122,46,.13); color:var(--warm-3); font-weight:700; }
+  .side-bottom { margin-top:auto; font-size:11.5px; color:var(--t3); padding:8px 10px; border-top:1px solid var(--b1); }
+  .main { flex:1; padding:24px 28px; }
+
+  .prot-banner { display:none; align-items:center; gap:10px; background:rgba(224,93,93,.12); border:1px solid rgba(224,93,93,.35); color:#ff9b9b; border-radius:10px; padding:10px 14px; font-size:13px; margin-bottom:16px; }
+  .prot-banner button { margin-left:auto; background:var(--red); border:none; color:#fff; font-weight:700; font-size:12.5px; padding:6px 12px; border-radius:8px; cursor:pointer; }
+  .prot-banner.show { display:flex; }
+
+  .now { background:var(--card); border:1px solid var(--b2); border-radius:16px; padding:24px; margin-bottom:18px; position:relative; overflow:hidden; }
+  .now::before { content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--grad); }
+  .now .label { font-size:11px; letter-spacing:.09em; text-transform:uppercase; color:var(--t3); font-weight:700; margin-bottom:12px; }
+  .now-idle h1 { font-size:23px; font-weight:800; margin-bottom:14px; }
+  .mixrow { display:flex; align-items:center; gap:10px; margin:8px 0; }
+  .mixrow .g { width:250px; font-size:13px; }
+  .mixrow .g small { display:block; color:var(--t3); font-size:11px; }
+  .hrs { display:flex; gap:5px; }
+  .hrs span { border:1px solid rgba(255,255,255,.2); border-radius:7px; padding:4px 10px; font-size:12px; cursor:pointer; color:var(--t2); }
+  .hrs span.on { background:rgba(255,122,46,.18); border-color:var(--warm-2); color:var(--warm-3); font-weight:700; }
+  .meter { height:7px; background:rgba(255,255,255,.07); border-radius:99px; overflow:hidden; }
+  .meter i { display:block; height:100%; background:linear-gradient(90deg,#FF7A2E,#FFB347); }
+  .btn-start { background:var(--grad); border:none; color:#1a1110; font-weight:800; font-size:14px; padding:11px 22px; border-radius:99px; cursor:pointer; font-family:var(--font); }
+  .btn-ghost { background:transparent; border:1px solid var(--b2); color:var(--t2); font-size:13px; font-weight:700; padding:9px 16px; border-radius:99px; cursor:pointer; font-family:var(--font); }
+  .start-sub { color:var(--t3); font-size:12.5px; margin-top:10px; }
+
+  .now-focus { display:none; }
+  .focus-top { display:flex; align-items:baseline; gap:14px; }
+  .focus-goal { font-size:18px; font-weight:800; }
+  .focus-status { font-size:12.5px; color:var(--green); }
+  .focus-status::before { content:"●"; margin-right:5px; }
+  .timer { font-size:50px; font-weight:800; margin:8px 0 2px; font-variant-numeric:tabular-nums; }
+  .focus-meta { display:flex; gap:24px; color:var(--t2); font-size:13px; margin:6px 0 14px; }
+  .focus-meta b { color:var(--t1); }
+  .focus-meta .earn b { color:var(--warm-3); }
+  .capture { display:flex; gap:8px; align-items:center; margin-top:12px; }
+  .capture input { background:#0d100d; border:1px solid var(--b1); border-radius:99px; color:var(--t1); font-size:12.5px; padding:8px 14px; width:250px; outline:none; font-family:var(--font); }
+  .capture .ok { color:var(--green); font-size:12px; display:none; }
+
+  .now-evening { display:none; }
+  .eve-line { font-size:20px; font-weight:800; margin-bottom:6px; }
+  .eve-sub { color:var(--t2); font-size:13.5px; margin-bottom:8px; }
+  .eve-sub b { color:var(--warm-3); }
+
+  .tl { background:var(--card); border:1px solid var(--b1); border-radius:16px; padding:18px 22px; }
+  .tl h3 { font-size:12px; color:var(--t3); text-transform:uppercase; letter-spacing:.07em; margin-bottom:12px; }
+  .tl-rows { display:flex; flex-direction:column; gap:6px; }
+  .tl-row { display:flex; align-items:center; gap:12px; }
+  .tl-time { width:48px; color:var(--t3); font-size:11.5px; text-align:right; flex-shrink:0; }
+  .tl-track { flex:1; height:24px; border-radius:7px; background:rgba(255,255,255,.025); position:relative; }
+  .seg { position:absolute; top:0; bottom:0; border-radius:7px; font-size:11px; display:flex; align-items:center; padding:0 9px; color:#0d0d0d; font-weight:700; white-space:nowrap; overflow:hidden; }
+  .seg.work { background:#7fd49a; }
+  .seg.neutral { background:#8b93a7; }
+  .seg.drift { background:#e08484; }
+  .seg.session { outline:2px solid var(--warm-2); outline-offset:1px; }
+  .tl-empty { color:var(--t3); font-size:13px; padding:14px 0; text-align:center; }
+  .legend { display:flex; gap:16px; margin-top:10px; color:var(--t3); font-size:11.5px; }
+  .legend i { display:inline-block; width:9px; height:9px; border-radius:3px; margin-right:5px; }
+
+  .statebtns { display:flex; gap:8px; align-items:center; margin:12px 0 0; }
+  .statebtns span { color:var(--t3); font-size:12px; margin-right:4px; }
+  .pbtn { background:#15181f; border:1px solid var(--b2); color:var(--t2); font-size:12.5px; padding:7px 14px; border-radius:8px; cursor:pointer; font-family:var(--font); }
+  .pbtn.active { border-color:var(--warm-2); color:var(--warm-3); }
+
+  /* feature panels */
+  .panel { background:#101310; border:1px solid rgba(255,255,255,.1); border-radius:14px; padding:18px 20px; margin-bottom:16px; }
+  .panel .when { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--warm-2); font-weight:700; margin-bottom:4px; }
+  .panel h3 { margin:0 0 10px; font-size:15.5px; }
+  .mock { background:#0a0c0a; border:1px solid var(--b2); border-radius:10px; padding:14px 16px; font-size:13px; margin:10px 0; }
+  .mock .q { font-size:15px; font-weight:800; margin-bottom:8px; }
+  .why { color:var(--t3); font-size:12.5px; margin-top:8px; }
+  .why b { color:var(--t2); }
+  .pillmock { background:#15181f; border:1px solid rgba(255,255,255,.18); border-radius:99px; padding:9px 16px; display:inline-flex; gap:10px; align-items:center; font-size:12.5px; box-shadow:0 6px 18px rgba(0,0,0,.5); }
+  .pillmock b { color:var(--warm-3); }
+  .btn { background:var(--grad); color:#1a1110; font-weight:800; border-radius:99px; padding:7px 14px; font-size:12px; display:inline-block; cursor:pointer; }
+  .ghost { border:1px solid rgba(255,255,255,.25); color:var(--t2); border-radius:99px; padding:7px 14px; font-size:12px; display:inline-block; cursor:pointer; }
+  .coach { border-left:3px solid var(--warm-2); background:rgba(255,122,46,.07); border-radius:0 9px 9px 0; padding:10px 14px; font-size:13.5px; margin:10px 0; }
+  .coach small { display:block; color:var(--t3); font-size:11px; margin-top:5px; }
+  .sug { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+  .sug div { border:1px solid rgba(255,179,71,.4); color:var(--warm-3); border-radius:9px; padding:7px 11px; font-size:12px; }
+  .sug div span { display:block; color:var(--t3); font-size:10.5px; margin-top:2px; }
+
+  /* question */
+  .options { display:flex; flex-direction:column; gap:10px; margin-top:14px; }
+  .option { display:flex; gap:14px; background:#101310; border:1px solid var(--b2); border-radius:12px; padding:14px 16px; cursor:pointer; }
+  .option:hover { border-color:var(--warm-2); }
+  .option.selected { border-color:var(--warm-2); background:rgba(255,122,46,.08); }
+  .option .letter { width:30px; height:30px; border-radius:8px; background:#1c201c; display:flex; align-items:center; justify-content:center; font-weight:800; color:var(--warm-3); flex-shrink:0; }
+  .option h3 { font-size:14px; margin:0 0 3px; }
+  .option p { color:var(--t3); font-size:12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>The new daily loop — <em>full tour</em></h1>
+<div class="lead">Everything we've designed tonight, in one page. Section 1 is a live prototype (type, click, the timer runs). Sections 2–4 are the moments around it. Section 5 is the one open question.</div>
+
+<div class="toc">
+  <a href="#s1">1 · Today tab (live prototype)</a>
+  <a href="#s2">2 · Morning mix — goal amnesia fix</a>
+  <a href="#s3">3 · The coach (session end + heartbeat)</a>
+  <a href="#s4">4 · Rescue moments (drift / zero / stuck)</a>
+  <a href="#s5">5 · The open question</a>
+</div>
+
+<!-- ============ SECTION 1: live prototype ============ -->
+<h2 class="sec" id="s1"><span class="n">1 ·</span> The Today tab, rebuilt — live prototype</h2>
+<div class="secsub">This replaces the dead Today tab from the teardown. Three states: morning (pick + commit), focusing (live session), evening (the settle). Use the state buttons or actually type a task and press Start.</div>
+
+<div class="window">
+  <div class="titlebar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><span>Intentional</span></div>
+  <div class="frame">
+    <div class="sidebar">
+      <div class="brand">Intentional</div>
+      <div class="nav"><a class="active">◉ Today</a><a>📓 Goals</a><a>⚖ Rules</a><a>◫ Accountability</a><a>⚙ Settings</a></div>
+      <div class="side-bottom" id="side-state">Free time · 16 min scroll left</div>
+    </div>
+    <div class="main">
+
+      <div class="prot-banner show" id="prot">
+        ⚠️ <b>Nothing is blocked right now.</b>&nbsp;Your 11 rules are switched off.
+        <button onclick="document.getElementById('prot').classList.remove('show')">Turn protection on</button>
+      </div>
+
+      <div class="now">
+        <!-- IDLE -->
+        <div class="now-idle" id="st-idle">
+          <div class="label">Thursday morning · committed in ~20 seconds</div>
+          <h1>Where's today going?</h1>
+          <div class="mixrow">
+            <div class="g">🎯 Interview pipelines <small>week: 2h of 10h — behind pace</small></div>
+            <div class="hrs"><span onclick="hrs(this)">1h</span><span onclick="hrs(this)">2h</span><span class="on" onclick="hrs(this)">3h</span><span onclick="hrs(this)">4h</span></div>
+          </div>
+          <div class="mixrow">
+            <div class="g">📓 Ship Intentional v1 <small>week: 6h of 8h — ahead</small></div>
+            <div class="hrs"><span class="on" onclick="hrs(this)">1h</span><span onclick="hrs(this)">2h</span><span onclick="hrs(this)">—</span></div>
+          </div>
+          <div style="margin-top:16px">
+            <button class="btn-start" onclick="startSession()">Commit + start 25 min on pipelines</button>
+            <button class="btn-ghost">Commit, start later</button>
+          </div>
+          <div class="start-sub">Suggested from your weekly pace — (target − done) ÷ days left. TikTok, Instagram + 9 more block during sessions · every 25 min earns 5 min of scroll.</div>
+        </div>
+
+        <!-- FOCUSING -->
+        <div class="now-focus" id="st-focus">
+          <div class="label">Focusing on</div>
+          <div class="focus-top"><div class="focus-goal">Send 10 recruiter emails</div><div class="focus-status">on task</div></div>
+          <div class="timer" id="timer">00:00</div>
+          <div class="focus-meta">
+            <div>Today: pipelines <b id="day-meter">1h 10m / 3h</b></div>
+            <div class="earn">Scroll earned <b id="earned">+0 min</b></div>
+            <div>Focus <b>92%</b></div>
+          </div>
+          <div class="mixrow"><div style="flex:1"><div class="meter"><i id="mfill" style="width:39%"></i></div></div></div>
+          <div class="capture">
+            <button class="btn-ghost">⏹ End session</button>
+            <input placeholder="Stray thought? Park it here ↵" onkeydown="if(event.key==='Enter'){this.value='';this.nextElementSibling.style.display='inline'}">
+            <span class="ok">✓ parked — back to work</span>
+          </div>
+        </div>
+
+        <!-- EVENING -->
+        <div class="now-evening" id="st-evening">
+          <div class="label">Thursday, 8:40 pm — the contract settles</div>
+          <div class="eve-line">Pipelines 2h 40m of 3h · Ship v1 1h ✓</div>
+          <div class="eve-sub">Week pace: pipelines <b style="color:#5dbf7a">back on track</b> · focus 71% · <b>12 min scroll banked</b> · worst stretch: 40 min YouTube at 2pm</div>
+          <div class="start-sub">Tomorrow's mix is already suggested from tonight's numbers — the morning ask gets smaller every day you show up.</div>
+        </div>
+      </div>
+
+      <div class="tl">
+        <h3>Your day <span style="color:var(--warm-2);text-transform:none" id="tl-note">— fills in by itself, no logging</span></h3>
+        <div class="tl-rows" id="tl-idle-rows"><div class="tl-empty">Your day shows up here as it happens — apps, sites, sessions. Nothing to start or log.</div></div>
+        <div class="tl-rows" id="tl-rows" style="display:none">
+          <div class="tl-row"><div class="tl-time">9 am</div><div class="tl-track"><div class="seg work session" style="left:4%;width:46%">Cursor · intentional app</div><div class="seg neutral" style="left:52%;width:13%">Gmail</div></div></div>
+          <div class="tl-row"><div class="tl-time">11 am</div><div class="tl-track"><div class="seg work session" style="left:0%;width:38%">Figma · landing page</div><div class="seg drift" style="left:40%;width:17%">YouTube</div><div class="seg work" style="left:59%;width:24%">Chrome · Stripe docs</div></div></div>
+          <div class="tl-row"><div class="tl-time">2 pm</div><div class="tl-track"><div class="seg drift" style="left:7%;width:30%">YouTube · 40 min</div><div class="seg neutral" style="left:39%;width:14%">Slack</div></div></div>
+          <div class="tl-row"><div class="tl-time">4 pm</div><div class="tl-track"><div class="seg work session" style="left:0%;width:64%">Cursor · backend deploy</div></div></div>
+        </div>
+        <div class="legend"><span><i style="background:#7fd49a"></i>On task</span><span><i style="background:#8b93a7"></i>Neutral</span><span><i style="background:#e08484"></i>Distraction</span><span style="margin-left:auto">▣ outlined = inside a session</span></div>
+      </div>
+
+      <div class="statebtns">
+        <span>Jump to:</span>
+        <button class="pbtn active" id="pb-idle" onclick="setState('idle')">① Morning</button>
+        <button class="pbtn" id="pb-focus" onclick="setState('focus')">② Focusing</button>
+        <button class="pbtn" id="pb-evening" onclick="setState('evening')">③ Evening</button>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ============ SECTION 2 ============ -->
+<h2 class="sec" id="s2"><span class="n">2 ·</span> The morning mix — the fix for goal amnesia</h2>
+<div class="secsub">You set weekly goals and forget them by Tuesday. The fix: every morning the app turns your weekly goals into a suggested TODAY — and the rest of the day quotes it back to you.</div>
+
+<div class="panel">
+  <div class="when">How the suggestion is computed — no AI, just your own numbers</div>
+  <div class="mock" style="font-size:13.5px">
+    Weekly goal: <b>Interview pipelines — 10h/week</b> · done so far: <b>2h</b> · days left: <b>3</b><br>
+    <span style="color:var(--warm-3)">→ suggested today: (10 − 2) ÷ 3 ≈ <b>3h</b></span> &nbsp;<span style="color:var(--t3)">"behind pace" because 2h &lt; 10h × (4/7 days elapsed)</span>
+  </div>
+  <div class="why"><b>Why deterministic:</b> predictable, honest, testable — and it never hallucinates. The "+ something else" path and a "just one target" escape hatch stay for messy days. Quick-captured thoughts from the pill also appear as suggestion cards.</div>
+</div>
+
+<!-- ============ SECTION 3 ============ -->
+<h2 class="sec" id="s3"><span class="n">3 ·</span> The coach — session ends + capped idle heartbeat</h2>
+<div class="secsub">The re-anchoring mechanic. It speaks at natural boundaries with YOUR numbers. AI only phrases the message — every number is computed. Tap the orange button to cycle examples.</div>
+
+<div class="panel">
+  <div class="when">Session end — the moment momentum decides</div>
+  <div class="mock">
+    <div class="coach" id="coachline">"That's 1h 35m on pipelines — past halfway, and it's only 1pm. One more 25 would beat your best Tuesday in three weeks."<small>Facts in, sentence out (local Qwen). Template fallback if the model's busy. Never invents numbers.</small></div>
+    <span class="btn" onclick="nextLine()">Another 25 on pipelines</span>&nbsp;
+    <span class="ghost">Switch to Ship v1</span>&nbsp;
+    <span class="ghost">Break — I've earned 6 min</span>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="when">2:00 PM — idle 70 min, budget unmet (max 3×/day, snoozable, never mid-session, silent after 9pm)</div>
+  <div><span class="pillmock">🎯 You said 3h on pipelines — you're at 1h 35m with the afternoon left. <span class="btn" style="font-size:11px;padding:5px 11px">Start a 25</span> <span style="color:var(--t3);font-size:11px">later</span></span></div>
+  <div class="why"><b>Why this isn't the nag we deleted:</b> the old free-time prompt lectured strangers. This quotes <i>your own morning commitment</i>. Contract reminder, not scold.</div>
+</div>
+
+<!-- ============ SECTION 4 ============ -->
+<h2 class="sec" id="s4"><span class="n">4 ·</span> Rescue moments — drift, zero-allowance, stuck</h2>
+<div class="secsub">The three hard moments of an ADHD day, each with a designed response instead of a wall.</div>
+
+<div class="panel">
+  <div class="when">10:15 AM — on Instagram, allowance draining</div>
+  <h3>Drift: the off-ramp is named</h3>
+  <div><span class="pillmock">📷 Instagram · <b>9 min left today</b> · <span class="btn" style="font-size:11px;padding:5px 11px">Back to: recruiter emails</span></span></div>
+  <div class="why">No shame, a ticking number, and a one-tap exit named after <b>your own task</b> — not "get back to work".</div>
+</div>
+
+<div class="panel">
+  <div class="when">11:00 AM — allowance hits zero, still scrolling</div>
+  <h3>The wall offers a ramp</h3>
+  <div class="mock" style="text-align:center">
+    <div class="q">Instagram's done for today</div>
+    <div style="color:var(--t3);font-size:12px;margin-bottom:10px">You've used your free 15. Focus earns more — or take a real break.</div>
+    <span class="btn">Earn it back: 10-min starter</span>&nbsp;<span class="ghost">5-min breather</span>
+  </div>
+  <div class="why">"Go focus" is useless to someone who can't. A <b>10-minute starter, anything counts</b> is how ADHD brains actually begin: shrink the step.</div>
+</div>
+
+<div class="panel">
+  <div class="when">2:00 PM — anxious, switching apps fast, can't start</div>
+  <h3>"Stuck?" — three tiny options, one is rest</h3>
+  <div style="margin-bottom:8px"><span class="pillmock">😵‍💫 <b>Stuck?</b> <span style="color:var(--t3);font-size:11px">· quiet chip, appears when the pattern shows</span></span></div>
+  <div class="mock">
+    <div class="q">Happens to everyone. Smallest possible step on the emails?</div>
+    <div class="sug">
+      <div>Just open the recruiter spreadsheet <span>10-min starter · nudges off</span></div>
+      <div>Clear the desk first <span>close-the-noise sweep + 10 min</span></div>
+      <div>Not now — real break <span>10-min timer, guilt-free</span></div>
+    </div>
+  </div>
+  <div class="why">The moment every blocker app abandons you. Name the state, three options max, every option tiny, one is permission to rest. Finish a starter → "keep going? +15".</div>
+</div>
+
+<!-- ============ SECTION 5 ============ -->
+<h2 class="sec" id="s5"><span class="n">5 ·</span> The open question: how chatty is the coach?</h2>
+<div class="options">
+  <div class="option" data-choice="A-boundaries-only" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content"><h3>Boundaries only</h3><p>Speaks at session ends + evening. Never pings on its own. Quietest — relies on you starting sessions.</p></div>
+  </div>
+  <div class="option" data-choice="B-capped-heartbeat" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content"><h3>Boundaries + capped heartbeat (my recommendation)</h3><p>Session-end check-ins + the idle contract-reminder when behind budget. Max 3/day, snoozable, never mid-session.</p></div>
+  </div>
+  <div class="option" data-choice="C-full-coach" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content"><h3>Full coach</h3><p>B, plus speaks on drift and a guaranteed midday check-in. Maximum re-anchoring, real nag risk.</p></div>
+  </div>
+</div>
+
+</div>
+
+<script>
+let tick=null, secs=0;
+function hrs(el){ [...el.parentElement.children].forEach(c=>c.classList.remove('on')); el.classList.add('on'); }
+function startSession(){ setState('focus'); }
+function setState(s){
+  ['idle','focus','evening'].forEach(k=>{
+    document.getElementById('st-'+k).style.display=(k===s)?'block':'none';
+    document.getElementById('pb-'+k).classList.toggle('active',k===s);
+  });
+  document.getElementById('prot').classList.toggle('show',s==='idle');
+  document.getElementById('tl-idle-rows').style.display=(s==='idle')?'flex':'none';
+  document.getElementById('tl-rows').style.display=(s==='idle')?'none':'flex';
+  document.getElementById('tl-note').textContent=(s==='idle')?'— fills in by itself, no logging':'';
+  const side=document.getElementById('side-state');
+  if(s==='focus'){
+    side.textContent='Focusing · 11 rules enforcing'; secs=0;
+    if(tick) clearInterval(tick);
+    tick=setInterval(()=>{
+      secs++;
+      document.getElementById('timer').textContent=String(Math.floor(secs/60)).padStart(2,'0')+':'+String(secs%60).padStart(2,'0');
+      document.getElementById('earned').textContent='+'+Math.floor(secs/5)+' min';
+      document.getElementById('mfill').style.width=Math.min(39+secs/8,100)+'%';
+    },1000);
+  } else {
+    if(tick) clearInterval(tick);
+    side.textContent=(s==='idle')?'Free time · 16 min scroll left':'Day complete · 12 min scroll banked';
+  }
+}
+const lines=[
+ '"That\'s 1h 35m on pipelines — past halfway, and it\'s only 1pm. One more 25 would beat your best Tuesday in three weeks."',
+ '"Ship v1 is done for the day. Pipelines needs 85 more minutes — three songs\' worth of emails. Now or after lunch?"',
+ '"You\'ve focused 2h 10m before noon — your strongest morning this week. Pipelines is 50 minutes from green."',
+ '"Halfway through the afternoon, 1h 25m left on the contract. One 25 makes tomorrow\'s suggestion smaller."'
+];
+let li=0;
+function nextLine(){ li=(li+1)%lines.length; document.getElementById('coachline').childNodes[0].textContent=lines[li]; }
+</script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+{"type":"server-started","port":63606,"host":"127.0.0.1","url_host":"localhost","url":"http://localhost:63606","screen_dir":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/6588-1781265902/content","state_dir":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/6588-1781265902/state"}
+{"type":"screen-added","file":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/6588-1781265902/content/tool-ui-gallery-v7.html"}
+{"type":"server-stopped","reason":"idle timeout"}

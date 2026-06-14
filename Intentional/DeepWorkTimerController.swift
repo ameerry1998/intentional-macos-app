@@ -56,6 +56,7 @@ enum PillMode {
     case bedtimeLocked      // "Bedtime active — locked until 6:30 AM" (300×70, lock)
     case allowanceBalance   // R5: "⏳ N min" idle balance, out-of-session (300×70)
     case coachCard          // Focus Agent S3: plan-prompt coach card (460×~250)
+    case coachChat          // Conversational coach: Plan-it chat thread (460×~420)
 }
 
 struct CelebrationData {
@@ -160,6 +161,40 @@ struct CoachCardData {
         guard style == .planPrompt else { return 0 }
         let rows = chips.count + (onNotSure != nil ? 1 : 0)
         return CGFloat(rows) * 38
+    }
+}
+
+/// Conversational coach ("Plan it → chat"): drives the `.coachChat` pill mode.
+/// An ObservableObject so the chat view re-renders as the thread grows, the
+/// typing indicator toggles, and a proposed focus appears. AppDelegate owns
+/// the network turns + the accept/close chains via the callbacks.
+final class CoachChatData: ObservableObject {
+    /// Full thread, oldest-first. role is "user" | "coach".
+    @Published var messages: [BackendClient.CoachChatTurn] = []
+    /// True while a coachChat() call is in flight (shows the typing indicator).
+    @Published var isAwaitingReply: Bool = false
+    /// Non-nil once the coach proposes a concrete focus → inline Start button.
+    @Published var proposed: BackendClient.CoachProposedFocus? = nil
+    /// Inline error line (e.g. "Couldn't reach your coach.") — cleared on send.
+    @Published var errorText: String? = nil
+    /// The composer's bound text.
+    @Published var draft: String = ""
+
+    /// User tapped send with non-empty `text` (already trimmed).
+    var onSend: (String) -> Void
+    /// User accepted the proposed focus → create Daily Focus + start session.
+    var onAcceptProposed: (BackendClient.CoachProposedFocus) -> Void
+    /// User closed the chat.
+    var onClose: () -> Void
+
+    init(messages: [BackendClient.CoachChatTurn] = [],
+         onSend: @escaping (String) -> Void,
+         onAcceptProposed: @escaping (BackendClient.CoachProposedFocus) -> Void,
+         onClose: @escaping () -> Void) {
+        self.messages = messages
+        self.onSend = onSend
+        self.onAcceptProposed = onAcceptProposed
+        self.onClose = onClose
     }
 }
 
@@ -784,6 +819,66 @@ class DeepWorkTimerController {
         dismiss()
     }
 
+    /// Conversational coach: render the Plan-it chat thread (`.coachChat`).
+    /// Larger than the card (460×420). Replaces the plan-prompt card or the
+    /// idle allowance balance; refuses if a real timer/bedtime owns the pill.
+    @discardableResult
+    func showCoachChat(data: CoachChatData) -> Bool {
+        if timerWindow != nil, let mode = viewModel?.mode {
+            let replaceable = mode == .coachCard || mode == .coachChat
+                || mode == .allowanceBalance
+            if !replaceable { return false }
+        }
+        dismiss()
+
+        let vm = DeepWorkTimerViewModel(intention: "", endsAt: Date())
+        vm.coachChatData = data
+        vm.mode = .coachChat
+        self.viewModel = vm
+
+        let view = DeepWorkTimerView(viewModel: vm)
+        let hostingView = TransparentHostingView(rootView: view)
+        hostingView.autoresizingMask = [.width, .height]
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = .clear
+
+        let windowWidth: CGFloat = 460
+        let windowHeight: CGFloat = 420
+        hostingView.frame = NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight)
+
+        let window = KeyablePanel(
+            contentRect: NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = hostingView
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.hasShadow = true
+        window.level = .floating
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
+        window.animationBehavior = .utilityWindow
+
+        positionWindow(window, width: windowWidth, height: windowHeight)
+
+        // The composer needs key status to type into.
+        window.allowKeyboardInput = true
+        window.orderFrontRegardless()
+        window.makeKey()
+        timerWindow = window
+        startTrackingPosition()
+        return true
+    }
+
+    /// Dismiss the chat thread (no-op when another mode owns the pill).
+    func dismissCoachChat() {
+        guard viewModel?.mode == .coachChat else { return }
+        dismiss()
+    }
+
     /// Internal helper — builds the floating pill window for modes without a
     /// timer countdown (bedtime, allowance balance) — `show(intention:endsAt:)`
     /// assumes one. Mirrors the show() setup but skips the timer.
@@ -952,6 +1047,11 @@ class DeepWorkTimerViewModel: ObservableObject {
     @Published var coachTaskInput: String = ""
     @Published var coachCardBusy: Bool = false
     @Published var coachCardError: String? = nil
+
+    // Conversational coach: Plan-it chat thread (.coachChat mode).
+    // CoachChatData is its own ObservableObject — the chat view observes it
+    // directly so its @Published mutations drive re-render.
+    @Published var coachChatData: CoachChatData? = nil
 
     // Bedtime modes (Apr 2026)
     @Published var bedtimeMinutesUntil: Int = 30        // for .bedtimeWindDown
@@ -1205,6 +1305,10 @@ struct DeepWorkTimerView: View {
                 allowanceBalanceBody
             case .coachCard:
                 coachCardBody
+            case .coachChat:
+                if let chat = viewModel.coachChatData {
+                    CoachChatView(chat: chat)
+                }
             }
         }
         .onHover { viewModel.isHovered = $0 }

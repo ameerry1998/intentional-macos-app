@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>v4 — one decision per screen</title>
+<style>
+  :root {
+    --bg:#0a0c0a; --panel:#111411; --card:#161916;
+    --warm-2:#FF7A2E; --warm-3:#FFB347;
+    --grad:linear-gradient(160deg,#FF4D5E 0%,#FF7A2E 55%,#FFB347 100%);
+    --t1:#f7f8f8; --t2:rgba(255,255,255,.62); --t3:rgba(255,255,255,.36);
+    --b1:rgba(255,255,255,.07); --b2:rgba(255,255,255,.12);
+    --green:#5dbf7a; --red:#e05d5d;
+    --font:"Nunito",-apple-system,BlinkMacSystemFont,"SF Pro",sans-serif;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#000; color:var(--t1); font-family:var(--font); padding:24px 18px; }
+  .note { max-width:980px; margin:0 auto 14px; color:var(--t3); font-size:13px; }
+  .window { max-width:980px; margin:0 auto; background:var(--bg); border:1px solid var(--b1); border-radius:14px; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.6); }
+  .titlebar { height:34px; background:#0d0f0d; display:flex; align-items:center; padding:0 12px; gap:7px; border-bottom:1px solid var(--b1); }
+  .dot { width:11px; height:11px; border-radius:50%; background:#2c2f2c; }
+  .titlebar span { color:var(--t3); font-size:12px; margin-left:8px; }
+  .frame { display:flex; min-height:560px; }
+  .sidebar { width:172px; background:var(--panel); border-right:1px solid var(--b1); padding:16px 10px; display:flex; flex-direction:column; }
+  .brand { color:var(--warm-2); font-weight:800; font-size:14px; padding:0 8px 14px; }
+  .nav { display:flex; flex-direction:column; gap:2px; }
+  .nav a { color:var(--t2); text-decoration:none; font-size:13px; padding:7px 10px; border-radius:8px; }
+  .nav a.active { background:rgba(255,122,46,.13); color:var(--warm-3); font-weight:700; }
+  .side-bottom { margin-top:auto; font-size:11.5px; color:var(--t3); padding:8px 10px; border-top:1px solid var(--b1); }
+  .main { flex:1; display:flex; flex-direction:column; }
+
+  .protline { display:none; background:rgba(224,93,93,.09); color:rgba(255,155,155,.85); font-size:12.5px; padding:8px 24px; }
+  .protline a { color:#ff9b9b; font-weight:700; cursor:pointer; }
+  .protline.show { display:block; }
+
+  .center { flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:40px; }
+
+  /* morning */
+  .m-kicker { color:var(--t3); font-size:13px; margin-bottom:14px; }
+  .m-q { font-size:30px; font-weight:800; margin-bottom:8px; max-width:560px; line-height:1.25; }
+  .m-q .hrs-cycle { color:var(--warm-3); border-bottom:2px dashed rgba(255,179,71,.5); cursor:pointer; }
+  .m-sub { color:var(--t2); font-size:14px; margin-bottom:30px; }
+  .btn-start { background:var(--grad); border:none; color:#1a1110; font-weight:800; font-size:16px; padding:15px 34px; border-radius:99px; cursor:pointer; font-family:var(--font); }
+  .else { margin-top:18px; color:var(--t3); font-size:13px; cursor:pointer; }
+  .else:hover { color:var(--t2); }
+  .alts { display:none; margin-top:16px; gap:8px; flex-direction:column; }
+  .alts.show { display:flex; }
+  .alts div { border:1px solid var(--b2); border-radius:10px; padding:10px 16px; font-size:13.5px; color:var(--t2); cursor:pointer; }
+  .alts div:hover { border-color:var(--warm-2); color:var(--warm-3); }
+
+  /* focusing */
+  .f-goal { font-size:17px; font-weight:700; color:var(--t2); margin-bottom:4px; }
+  .f-timer { font-size:64px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .f-earn { color:var(--t3); font-size:13.5px; margin:6px 0 30px; }
+  .f-earn b { color:var(--warm-3); }
+  .park { display:flex; gap:8px; align-items:center; margin-top:26px; }
+  .park input { background:#0d100d; border:1px solid var(--b1); border-radius:99px; color:var(--t1); font-size:13px; padding:10px 16px; width:280px; outline:none; font-family:var(--font); text-align:center; }
+  .park input:focus { border-color:var(--b2); }
+  .ok { color:var(--green); font-size:12px; visibility:hidden; }
+  .endlink { margin-top:14px; color:var(--t3); font-size:13px; cursor:pointer; }
+
+  /* evening */
+  .e-line { font-size:26px; font-weight:800; margin-bottom:10px; max-width:520px; line-height:1.3; }
+  .e-sub { color:var(--t2); font-size:14px; margin-bottom:26px; }
+  .tl-mini { width:100%; max-width:560px; }
+  .tl-row { display:flex; align-items:center; gap:10px; margin-bottom:5px; }
+  .tl-time { width:44px; color:var(--t3); font-size:11px; text-align:right; }
+  .tl-track { flex:1; height:18px; border-radius:6px; background:rgba(255,255,255,.025); position:relative; }
+  .seg { position:absolute; top:0; bottom:0; border-radius:6px; }
+  .seg.work { background:#7fd49a; } .seg.neutral { background:#8b93a7; } .seg.drift { background:#e08484; }
+
+  .statebtns { display:flex; gap:8px; justify-content:center; margin:16px auto; max-width:980px; }
+  .pbtn { background:#15181f; border:1px solid var(--b2); color:var(--t2); font-size:12.5px; padding:7px 14px; border-radius:8px; cursor:pointer; font-family:var(--font); }
+  .pbtn.active { border-color:var(--warm-2); color:var(--warm-3); }
+</style>
+</head>
+<body>
+
+<div class="note">v4 after your feedback. The rule now baked in: <b style="color:#FF7A2E">one question, one default, one button.</b> Hour count is tappable (dashed) if you disagree with it. "something else" reveals alternatives only when asked. Protection warning is one quiet line, not a competing alarm. No formulas, no legends, no empty charts.</div>
+
+<div class="window">
+  <div class="titlebar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><span>Intentional</span></div>
+  <div class="frame">
+    <div class="sidebar">
+      <div class="brand">Intentional</div>
+      <div class="nav"><a class="active">◉ Today</a><a>📓 Goals</a><a>⚖ Rules</a><a>◫ Accountability</a><a>⚙ Settings</a></div>
+      <div class="side-bottom" id="side-state">Free time</div>
+    </div>
+    <div class="main">
+      <div class="protline show" id="prot">⚠️ Nothing is blocked right now — <a onclick="this.parentElement.classList.remove('show')">turn protection on</a></div>
+
+      <!-- MORNING -->
+      <div class="center" id="st-idle">
+        <div class="m-kicker">Good morning. One thing today:</div>
+        <div class="m-q"><span class="hrs-cycle" onclick="cycleHrs(this)">3 hours</span> on Interview pipelines?</div>
+        <div class="m-sub">It's the one that slipped this week.</div>
+        <button class="btn-start" onclick="setState('focus')">Start the first 25 minutes</button>
+        <div class="else" onclick="document.getElementById('alts').classList.toggle('show')">something else</div>
+        <div class="alts" id="alts">
+          <div>📓 Ship Intentional v1</div>
+          <div>📥 Reply to Stripe email <span style="color:var(--t3)">— parked Tuesday</span></div>
+          <div>✏️ Type my own…</div>
+        </div>
+      </div>
+
+      <!-- FOCUSING -->
+      <div class="center" id="st-focus" style="display:none">
+        <div class="f-goal">Interview pipelines</div>
+        <div class="f-timer" id="timer">00:00</div>
+        <div class="f-earn">today: <b id="prog">1h 10m of 3h</b> · scroll earned: <b id="earned">+0 min</b></div>
+        <div class="park">
+          <input placeholder="stray thought? park it ↵" onkeydown="if(event.key==='Enter'&&this.value.trim()){this.value='';this.nextElementSibling.style.visibility='visible';setTimeout(()=>this.nextElementSibling.style.visibility='hidden',1600)}">
+          <span class="ok">✓ parked</span>
+        </div>
+        <div class="endlink">end session</div>
+      </div>
+
+      <!-- EVENING -->
+      <div class="center" id="st-evening" style="display:none">
+        <div class="e-line">2h 40m on pipelines. That's the week back on track.</div>
+        <div class="e-sub">12 min of scroll banked for tomorrow.</div>
+        <div class="tl-mini">
+          <div class="tl-row"><div class="tl-time">9a</div><div class="tl-track"><div class="seg work" style="left:4%;width:46%"></div><div class="seg neutral" style="left:52%;width:13%"></div></div></div>
+          <div class="tl-row"><div class="tl-time">11a</div><div class="tl-track"><div class="seg work" style="left:0%;width:38%"></div><div class="seg drift" style="left:40%;width:17%"></div><div class="seg work" style="left:59%;width:24%"></div></div></div>
+          <div class="tl-row"><div class="tl-time">2p</div><div class="tl-track"><div class="seg drift" style="left:7%;width:30%"></div><div class="seg neutral" style="left:39%;width:14%"></div></div></div>
+          <div class="tl-row"><div class="tl-time">4p</div><div class="tl-track"><div class="seg work" style="left:0%;width:64%"></div></div></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="statebtns">
+  <button class="pbtn active" id="pb-idle" onclick="setState('idle')">① Morning</button>
+  <button class="pbtn" id="pb-focus" onclick="setState('focus')">② Focusing</button>
+  <button class="pbtn" id="pb-evening" onclick="setState('evening')">③ Evening</button>
+</div>
+
+<script>
+let tick=null, secs=0;
+const opts=['3 hours','1 hour','2 hours','4 hours'];
+let oi=0;
+function cycleHrs(el){ oi=(oi+1)%opts.length; el.textContent=opts[oi]; }
+function setState(s){
+  ['idle','focus','evening'].forEach(k=>{
+    document.getElementById('st-'+k).style.display=(k===s)?'flex':'none';
+    document.getElementById('pb-'+k).classList.toggle('active',k===s);
+  });
+  document.getElementById('prot').classList.toggle('show',s==='idle');
+  const side=document.getElementById('side-state');
+  if(s==='focus'){
+    side.textContent='Focusing'; secs=0;
+    if(tick) clearInterval(tick);
+    tick=setInterval(()=>{
+      secs++;
+      document.getElementById('timer').textContent=String(Math.floor(secs/60)).padStart(2,'0')+':'+String(secs%60).padStart(2,'0');
+      document.getElementById('earned').textContent='+'+Math.floor(secs/5)+' min';
+    },1000);
+  } else { if(tick) clearInterval(tick); side.textContent=(s==='idle')?'Free time':'Day complete'; }
+}
+</script>
+</body>
+</html>

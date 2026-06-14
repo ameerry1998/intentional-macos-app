@@ -1,0 +1,9 @@
+{"type":"server-started","port":57591,"host":"127.0.0.1","url_host":"localhost","url":"http://localhost:57591","screen_dir":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/7729-1781226098/content","state_dir":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/7729-1781226098/state"}
+{"type":"screen-added","file":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/7729-1781226098/content/now-card-v1.html"}
+{"type":"screen-added","file":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/7729-1781226098/content/day-loop-storyboard.html"}
+{"type":"screen-added","file":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/7729-1781226098/content/goal-heartbeat-v2.html"}
+{"type":"screen-added","file":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/7729-1781226098/content/full-tour-v3.html"}
+{"type":"screen-added","file":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/7729-1781226098/content/morning-v4-reduced.html"}
+{"type":"screen-added","file":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/7729-1781226098/content/loop-mechanism-v5.html"}
+{"type":"screen-added","file":"/Users/arayan/Documents/GitHub/intentional-macos-app/.superpowers/brainstorm/7729-1781226098/content/morning-ritual-v6.html"}
+{"type":"server-stopped","reason":"idle timeout"}

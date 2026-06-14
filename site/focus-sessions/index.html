@@ -1,0 +1,1351 @@
+
+<!DOCTYPE html>
+
+<html class="no-js" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta content="Engineering documentation for the Intentional macOS focus enforcement platform" name="description"/>
+<link href=".." rel="prev"/>
+<link href="../coming-soon/" rel="next"/>
+<link href="../assets/images/favicon.png" rel="icon"/>
+<meta content="mkdocs-1.6.1, mkdocs-material-9.7.6" name="generator"/>
+<title>Focus Sessions - Intentional</title>
+<link href="../assets/stylesheets/main.484c7ddc.min.css" rel="stylesheet"/>
+<link href="../assets/stylesheets/palette.ab4e12ef.min.css" rel="stylesheet"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&amp;display=fallback" rel="stylesheet"/>
+<style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+<script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+</head>
+<body data-md-color-accent="orange" data-md-color-primary="deep-orange" data-md-color-scheme="slate" dir="ltr">
+<input autocomplete="off" class="md-toggle" data-md-toggle="drawer" id="__drawer" type="checkbox"/>
+<input autocomplete="off" class="md-toggle" data-md-toggle="search" id="__search" type="checkbox"/>
+<label class="md-overlay" for="__drawer"></label>
+<div data-md-component="skip">
+<a class="md-skip" href="#tldr">
+          Skip to content
+        </a>
+</div>
+<div data-md-component="announce">
+</div>
+<header class="md-header" data-md-component="header">
+<nav aria-label="Header" class="md-header__inner md-grid">
+<a aria-label="Intentional" class="md-header__button md-logo" data-md-component="logo" href=".." title="Intentional">
+<svg viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"></path></svg>
+</a>
+<label class="md-header__button md-icon" for="__drawer">
+<svg viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"></path></svg>
+</label>
+<div class="md-header__title" data-md-component="header-title">
+<div class="md-header__ellipsis">
+<div class="md-header__topic">
+<span class="md-ellipsis">
+            Intentional
+          </span>
+</div>
+<div class="md-header__topic" data-md-component="header-topic">
+<span class="md-ellipsis">
+            
+              Focus Sessions
+            
+          </span>
+</div>
+</div>
+</div>
+<form class="md-header__option" data-md-component="palette">
+<input aria-label="Switch to light mode" class="md-option" data-md-color-accent="orange" data-md-color-media="" data-md-color-primary="deep-orange" data-md-color-scheme="slate" id="__palette_0" name="__palette" type="radio"/>
+<label class="md-header__button md-icon" for="__palette_1" hidden="" title="Switch to light mode">
+<svg viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"></path></svg>
+</label>
+<input aria-label="Switch to dark mode" class="md-option" data-md-color-accent="orange" data-md-color-media="" data-md-color-primary="deep-orange" data-md-color-scheme="default" id="__palette_1" name="__palette" type="radio"/>
+<label class="md-header__button md-icon" for="__palette_0" hidden="" title="Switch to dark mode">
+<svg viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"></path></svg>
+</label>
+</form>
+<script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+<label class="md-header__button md-icon" for="__search">
+<svg viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"></path></svg>
+</label>
+<div class="md-search" data-md-component="search" role="dialog">
+<label class="md-search__overlay" for="__search"></label>
+<div class="md-search__inner" role="search">
+<form class="md-search__form" name="search">
+<input aria-label="Search" autocapitalize="off" autocomplete="off" autocorrect="off" class="md-search__input" data-md-component="search-query" name="query" placeholder="Search" required="" spellcheck="false" type="text"/>
+<label class="md-search__icon md-icon" for="__search">
+<svg viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"></path></svg>
+<svg viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"></path></svg>
+</label>
+<nav aria-label="Search" class="md-search__options">
+<button aria-label="Clear" class="md-search__icon md-icon" tabindex="-1" title="Clear" type="reset">
+<svg viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"></path></svg>
+</button>
+</nav>
+<div class="md-search__suggest" data-md-component="search-suggest"></div>
+</form>
+<div class="md-search__output">
+<div class="md-search__scrollwrap" data-md-scrollfix="" tabindex="0">
+<div class="md-search-result" data-md-component="search-result">
+<div class="md-search-result__meta">
+            Initializing search
+          </div>
+<ol class="md-search-result__list" role="presentation"></ol>
+</div>
+</div>
+</div>
+</div>
+</div>
+</nav>
+</header>
+<div class="md-container" data-md-component="container">
+<nav aria-label="Tabs" class="md-tabs" data-md-component="tabs">
+<div class="md-grid">
+<ul class="md-tabs__list">
+<li class="md-tabs__item">
+<a class="md-tabs__link" href="..">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+</li>
+<li class="md-tabs__item md-tabs__item--active">
+<a class="md-tabs__link" href="./">
+          
+  
+  
+  Mac
+
+        </a>
+</li>
+<li class="md-tabs__item">
+<a class="md-tabs__link" href="../coming-soon/">
+          
+  
+  
+  Backend
+
+        </a>
+</li>
+</ul>
+</div>
+</nav>
+<main class="md-main" data-md-component="main">
+<div class="md-main__inner md-grid">
+<div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation">
+<div class="md-sidebar__scrollwrap">
+<div class="md-sidebar__inner">
+<nav aria-label="Navigation" class="md-nav md-nav--primary md-nav--lifted" data-md-level="0">
+<label class="md-nav__title" for="__drawer">
+<a aria-label="Intentional" class="md-nav__button md-logo" data-md-component="logo" href=".." title="Intentional">
+<svg viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"></path></svg>
+</a>
+    Intentional
+  </label>
+<ul class="md-nav__list" data-md-scrollfix="">
+<li class="md-nav__item">
+<a class="md-nav__link" href="..">
+<span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+<input checked="" class="md-nav__toggle md-toggle" id="__nav_2" type="checkbox"/>
+<label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+<span class="md-ellipsis">
+    
+  
+    Mac
+  
+
+    
+  </span>
+<span class="md-nav__icon md-icon"></span>
+</label>
+<nav aria-expanded="true" aria-labelledby="__nav_2_label" class="md-nav" data-md-level="1">
+<label class="md-nav__title" for="__nav_2">
+<span class="md-nav__icon md-icon"></span>
+            
+  
+    Mac
+  
+
+          </label>
+<ul class="md-nav__list" data-md-scrollfix="">
+<li class="md-nav__item md-nav__item--active">
+<input class="md-nav__toggle md-toggle" id="__toc" type="checkbox"/>
+<label class="md-nav__link md-nav__link--active" for="__toc">
+<span class="md-ellipsis">
+    
+  
+    Focus Sessions
+  
+
+    
+  </span>
+<span class="md-status md-status--shipping"></span>
+<span class="md-nav__icon md-icon"></span>
+</label>
+<a class="md-nav__link md-nav__link--active" href="./">
+<span class="md-ellipsis">
+    
+  
+    Focus Sessions
+  
+
+    
+  </span>
+<span class="md-status md-status--shipping"></span>
+</a>
+<nav aria-label="Table of contents" class="md-nav md-nav--secondary">
+<label class="md-nav__title" for="__toc">
+<span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+<ul class="md-nav__list" data-md-component="toc" data-md-scrollfix="">
+<li class="md-nav__item">
+<a class="md-nav__link" href="#tldr">
+<span class="md-ellipsis">
+      
+        TL;DR
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#user-visible-behavior">
+<span class="md-ellipsis">
+      
+        User-visible behavior
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#architecture">
+<span class="md-ellipsis">
+      
+        Architecture
+      
+    </span>
+</a>
+<nav aria-label="Architecture" class="md-nav">
+<ul class="md-nav__list">
+<li class="md-nav__item">
+<a class="md-nav__link" href="#state-persistence-boot-reconcile">
+<span class="md-ellipsis">
+      
+        State persistence + boot reconcile
+      
+    </span>
+</a>
+</li>
+</ul>
+</nav>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#data-flow">
+<span class="md-ellipsis">
+      
+        Data flow
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#files">
+<span class="md-ellipsis">
+      
+        Files
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#key-functions">
+<span class="md-ellipsis">
+      
+        Key functions
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#configuration">
+<span class="md-ellipsis">
+      
+        Configuration
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#edge-cases-limitations">
+<span class="md-ellipsis">
+      
+        Edge cases &amp; limitations
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#failure-modes-table">
+<span class="md-ellipsis">
+      
+        Failure modes table
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#dead-code-candidates">
+<span class="md-ellipsis">
+      
+        Dead code candidates
+      
+    </span>
+</a>
+<nav aria-label="Dead code candidates" class="md-nav">
+<ul class="md-nav__list">
+<li class="md-nav__item">
+<a class="md-nav__link" href="#confirmed-deleted-april-2026-consolidation">
+<span class="md-ellipsis">
+      
+        Confirmed deleted (April 2026 consolidation)
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#stale-handlers-still-wired-not-deleted-potential-cleanup-targets">
+<span class="md-ellipsis">
+      
+        Stale handlers still wired (not deleted — potential cleanup targets)
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#potentially-unreachable-branches">
+<span class="md-ellipsis">
+      
+        Potentially unreachable branches
+      
+    </span>
+</a>
+</li>
+</ul>
+</nav>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#decision-history">
+<span class="md-ellipsis">
+      
+        Decision history
+      
+    </span>
+</a>
+</li>
+</ul>
+</nav>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+</ul>
+</nav>
+</li>
+<li class="md-nav__item md-nav__item--nested">
+<input class="md-nav__toggle md-toggle" id="__nav_3" type="checkbox"/>
+<label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+<span class="md-ellipsis">
+    
+  
+    Backend
+  
+
+    
+  </span>
+<span class="md-nav__icon md-icon"></span>
+</label>
+<nav aria-expanded="false" aria-labelledby="__nav_3_label" class="md-nav" data-md-level="1">
+<label class="md-nav__title" for="__nav_3">
+<span class="md-nav__icon md-icon"></span>
+            
+  
+    Backend
+  
+
+          </label>
+<ul class="md-nav__list" data-md-scrollfix="">
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../coming-soon/">
+<span class="md-ellipsis">
+    
+  
+    Schedule Manager
+  
+
+    
+  </span>
+</a>
+</li>
+</ul>
+</nav>
+</li>
+</ul>
+</nav>
+</div>
+</div>
+</div>
+<div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc">
+<div class="md-sidebar__scrollwrap">
+<div class="md-sidebar__inner">
+<nav aria-label="Table of contents" class="md-nav md-nav--secondary">
+<label class="md-nav__title" for="__toc">
+<span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+<ul class="md-nav__list" data-md-component="toc" data-md-scrollfix="">
+<li class="md-nav__item">
+<a class="md-nav__link" href="#tldr">
+<span class="md-ellipsis">
+      
+        TL;DR
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#user-visible-behavior">
+<span class="md-ellipsis">
+      
+        User-visible behavior
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#architecture">
+<span class="md-ellipsis">
+      
+        Architecture
+      
+    </span>
+</a>
+<nav aria-label="Architecture" class="md-nav">
+<ul class="md-nav__list">
+<li class="md-nav__item">
+<a class="md-nav__link" href="#state-persistence-boot-reconcile">
+<span class="md-ellipsis">
+      
+        State persistence + boot reconcile
+      
+    </span>
+</a>
+</li>
+</ul>
+</nav>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#data-flow">
+<span class="md-ellipsis">
+      
+        Data flow
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#files">
+<span class="md-ellipsis">
+      
+        Files
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#key-functions">
+<span class="md-ellipsis">
+      
+        Key functions
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#configuration">
+<span class="md-ellipsis">
+      
+        Configuration
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#edge-cases-limitations">
+<span class="md-ellipsis">
+      
+        Edge cases &amp; limitations
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#failure-modes-table">
+<span class="md-ellipsis">
+      
+        Failure modes table
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#dead-code-candidates">
+<span class="md-ellipsis">
+      
+        Dead code candidates
+      
+    </span>
+</a>
+<nav aria-label="Dead code candidates" class="md-nav">
+<ul class="md-nav__list">
+<li class="md-nav__item">
+<a class="md-nav__link" href="#confirmed-deleted-april-2026-consolidation">
+<span class="md-ellipsis">
+      
+        Confirmed deleted (April 2026 consolidation)
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#stale-handlers-still-wired-not-deleted-potential-cleanup-targets">
+<span class="md-ellipsis">
+      
+        Stale handlers still wired (not deleted — potential cleanup targets)
+      
+    </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#potentially-unreachable-branches">
+<span class="md-ellipsis">
+      
+        Potentially unreachable branches
+      
+    </span>
+</a>
+</li>
+</ul>
+</nav>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="#decision-history">
+<span class="md-ellipsis">
+      
+        Decision history
+      
+    </span>
+</a>
+</li>
+</ul>
+</nav>
+</div>
+</div>
+</div>
+<div class="md-content" data-md-component="content">
+<article class="md-content__inner md-typeset">
+<h1>Focus Sessions</h1>
+<h2 id="tldr">TL;DR<a class="headerlink" href="#tldr" title="Permanent link">¶</a></h2>
+<p><code>FocusModeController</code> is the single boolean gate for "is the Mac enforcing right now." Three state values (OFF / FOCUS / BEDTIME), persisted to disk on every transition, reconciled against the backend's <code>focus_sessions</code> table every 2s via <code>FocusStatePoller</code>. All downstream enforcement (blocklists, overlays, nudges, AI scoring) subscribes to a single <code>onStateChanged</code> callback.</p>
+<hr/>
+<h2 id="user-visible-behavior">User-visible behavior<a class="headerlink" href="#user-visible-behavior" title="Permanent link">¶</a></h2>
+<ul>
+<li><strong>Starting a session (manual):</strong> The user taps the dashboard toggle, presses Cmd+Shift+P, or selects an Intention from the focus picker overlay. The pill widget appears in the top-right corner showing the active Intention name and a countdown timer. Website and app blocking engage immediately.</li>
+<li><strong>Starting a session (scheduled):</strong> At the scheduled block start time, <code>ScheduleManager</code>'s 10s timer fires <code>onBlockChanged</code> → <code>.focus</code>. The start ritual overlay appears (full-screen) prompting the user to commit to a focus question and if-then plan. After dismissal, the pill timer begins.</li>
+<li><strong>Starting a session (cross-device):</strong> The user starts a session on iPhone. The Mac's WebSocket client and <code>FocusStatePoller</code> both detect the transition (whichever fires first); the Mac auto-engages without requiring any user click.</li>
+<li><strong>During a session:</strong> The pill shows a red/green/indigo dot based on relevance of the current app or browser tab. Distracting sites are blocked by the Chrome extension's overlay. Distracting native apps trigger nudges, grayscale, auto-redirect, or a mandatory intervention overlay depending on cumulative distraction seconds and block intensity.</li>
+<li><strong>Ending a session (manual):</strong> The user clicks the dashboard toggle or the pill "Stop" button. The end-of-block ritual overlay appears (celebration carousel with focus score, app breakdown, and earned minutes). Blocking disengages.</li>
+<li><strong>Ending a session (scheduled):</strong> The block end time fires <code>onBlockChanged</code> → <code>.off</code>. Celebration auto-triggers.</li>
+<li><strong>App restart mid-session:</strong> <code>FocusModeController</code> reads disk state on <code>init()</code>. If the session was active when the app was killed, enforcement re-engages within ~50ms of launch (before the first poller tick). The poller reconciles against backend within 2s.</li>
+<li><strong>Session loss symptom (the bug we're hunting):</strong> The user believes a session is active (pill is visible, timer running) but enforcement has silently stopped — blocked sites load, the AI scorer is idle, and the pill shows the correct intention name but the blocking overlay no longer fires. This suggests <code>FocusModeController.state</code> is <code>.focus</code> in the UI layer but the enforcement fanout did not run or ran once and was not re-triggered.</li>
+</ul>
+<hr/>
+<h2 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Permanent link">¶</a></h2>
+<pre class="mermaid"><code>flowchart TD
+    subgraph Sources["Activation Sources"]
+        MANUAL[Manual toggle / Cmd+Shift+P]
+        SCHED[ScheduleManager 10s tick]
+        POLLER[FocusStatePoller 2s poll]
+        WS[FocusWebSocketClient]
+        PUCK[Puck / iPhone NFC]
+    end
+
+    subgraph Controller["FocusModeController (single source of truth)"]
+        STATE[state: off / focus / bedtime]
+        PERIOD[currentPeriod: id, startedAt, intention, source]
+        DISK[(focus_mode_state.json)]
+        CB[onStateChanged callback]
+    end
+
+    subgraph Fanout["onStateChanged Fanout (AppDelegate wiring)"]
+        CACHE[RelevanceScorer.clearCache]
+        EARNED[EarnedBrowseManager.onBlockChanged]
+        FM[FocusMonitor.onBlockChanged]
+        BLOCK[applyDefaultBlockingProfile]
+        SWEEP[runCloseTheNoiseSweep]
+        DASH[MainWindow.pushFocusModeUpdate]
+        SWITCH[SwitchCoordinator.reset  (on .off)]
+    end
+
+    subgraph Backend["Backend"]
+        API["/focus/active  GET (2s)"]
+        TOGGLE["/focus/toggle  POST"]
+        DB[(focus_sessions table\nexpires_at = started_at + 12h)]
+    end
+
+    MANUAL --&gt; STATE
+    SCHED --&gt; STATE
+    POLLER --&gt; STATE
+    WS --&gt; STATE
+    PUCK --&gt; STATE
+
+    STATE --&gt; DISK
+    STATE --&gt; CB
+    CB --&gt; CACHE
+    CB --&gt; EARNED
+    CB --&gt; FM
+    CB --&gt; BLOCK
+    CB --&gt; SWEEP
+    CB --&gt; DASH
+    CB --&gt; SWITCH
+
+    POLLER --&gt; API
+    API --&gt; DB
+    STATE -- "locally originated (manual/schedule)" --&gt; TOGGLE
+    TOGGLE --&gt; DB
+</code></pre>
+<h3 id="state-persistence-boot-reconcile">State persistence + boot reconcile<a class="headerlink" href="#state-persistence-boot-reconcile" title="Permanent link">¶</a></h3>
+<p><strong>Where state is written:</strong>
+<code>~/Library/Application Support/Intentional/focus_mode_state.json</code></p>
+<p>Format (schemaVersion=2):
+<div class="highlight"><pre><span></span><code><a href="#__codelineno-0-1" id="__codelineno-0-1" name="__codelineno-0-1"></a><span class="p">{</span>
+<a href="#__codelineno-0-2" id="__codelineno-0-2" name="__codelineno-0-2"></a><span class="w">  </span><span class="nt">"schemaVersion"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span>
+<a href="#__codelineno-0-3" id="__codelineno-0-3" name="__codelineno-0-3"></a><span class="w">  </span><span class="nt">"stateRaw"</span><span class="p">:</span><span class="w"> </span><span class="s2">"focus"</span><span class="p">,</span>
+<a href="#__codelineno-0-4" id="__codelineno-0-4" name="__codelineno-0-4"></a><span class="w">  </span><span class="nt">"periodId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"3E4F8A21-..."</span><span class="p">,</span>
+<a href="#__codelineno-0-5" id="__codelineno-0-5" name="__codelineno-0-5"></a><span class="w">  </span><span class="nt">"periodStartedAt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-05-21T09:03:00Z"</span><span class="p">,</span>
+<a href="#__codelineno-0-6" id="__codelineno-0-6" name="__codelineno-0-6"></a><span class="w">  </span><span class="nt">"periodIntention"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Deep Work — API refactor"</span><span class="p">,</span>
+<a href="#__codelineno-0-7" id="__codelineno-0-7" name="__codelineno-0-7"></a><span class="w">  </span><span class="nt">"periodIntentionId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"7B2A1C..."</span><span class="p">,</span>
+<a href="#__codelineno-0-8" id="__codelineno-0-8" name="__codelineno-0-8"></a><span class="w">  </span><span class="nt">"periodSourceRaw"</span><span class="p">:</span><span class="w"> </span><span class="s2">"schedule"</span>
+<a href="#__codelineno-0-9" id="__codelineno-0-9" name="__codelineno-0-9"></a><span class="p">}</span>
+</code></pre></div></p>
+<p><strong>When state is written:</strong>
+<code>saveToDisk()</code> is called inside <code>notify()</code> (line 247 of <code>FocusModeController.swift</code>) <strong>synchronously</strong> before the <code>DispatchQueue.main.async</code> fanout. This means the disk write completes even if the process is killed during the async fanout. The write uses <code>.atomic</code> option — either the full new state lands or the old state is preserved; no half-writes.</p>
+<p><strong>How state is loaded on launch:</strong>
+<code>loadFromDisk()</code> runs in <code>FocusModeController.init()</code> (line 73). If the file exists and parses cleanly and <code>restoredState != .off</code>, the controller's <code>state</code> and <code>currentPeriod</code> are set in-memory immediately. No callback fires — it is a silent state restore. <code>onStateChanged</code> is not yet wired at this point (happens at AppDelegate step 15.5).</p>
+<p><strong>The boot reconcile gap (critical for the bug hunt):</strong>
+At AppDelegate line 893, after <code>blockingProfileManager</code> is initialized:
+<div class="highlight"><pre><span></span><code><a href="#__codelineno-1-1" id="__codelineno-1-1" name="__codelineno-1-1"></a><span class="k">if</span><span class="w"> </span><span class="n">focusModeController</span><span class="p">?.</span><span class="n">state</span><span class="w"> </span><span class="p">==</span><span class="w"> </span><span class="p">.</span><span class="n">focus</span><span class="w"> </span><span class="p">{</span>
+<a href="#__codelineno-1-2" id="__codelineno-1-2" name="__codelineno-1-2"></a><span class="w">    </span><span class="n">applyDefaultBlockingProfile</span><span class="p">()</span>
+<a href="#__codelineno-1-3" id="__codelineno-1-3" name="__codelineno-1-3"></a><span class="w">    </span><span class="n">focusMonitor</span><span class="p">?.</span><span class="n">onBlockChanged</span><span class="p">()</span>
+<a href="#__codelineno-1-4" id="__codelineno-1-4" name="__codelineno-1-4"></a><span class="p">}</span>
+</code></pre></div>
+This manually re-fires the two most critical enforcement side-effects. However, it does NOT call <code>onStateChanged</code> — so anything wired exclusively to that callback (close-the-noise sweep, <code>SwitchCoordinator.reset</code>, <code>earnedBrowseManager.onBlockChanged</code>, <code>mainWindowController?.pushFocusModeUpdate</code>) does <strong>not</strong> run on restart.</p>
+<p>Specifically, the close-the-noise sweep (<code>runCloseTheNoiseSweep</code>) requires a <code>.off → .focus</code> transition to fire. On app restart with <code>.focus</code> already loaded from disk, the state is never <code>.off</code>, so the sweep never fires. Whether this matters for session loss depends on whether the sweep's absence prevents any enforcement-critical path.</p>
+<p><strong>Backend reconciliation (the override):</strong>
+<code>FocusStatePoller</code> starts after the boot reconcile (AppDelegate line 1005–1021). Within 2s, it calls <code>/focus/active</code>. If the backend says <code>active=false</code> (e.g., session expired its 12h TTL, or was stopped on another device), <code>applyTransition</code> calls <code>disengageIfRemoteOriginated()</code>. This only deactivates if <code>currentPeriod.source == .puck || .crossDevice</code>. If the session was started by <code>.schedule</code> or <code>.manual</code>, the poller does <strong>not</strong> deactivate — the session persists locally even if the backend expired it.</p>
+<hr/>
+<h2 id="data-flow">Data flow<a class="headerlink" href="#data-flow" title="Permanent link">¶</a></h2>
+<pre class="mermaid"><code>sequenceDiagram
+    participant User
+    participant AppDelegate as AppDelegate (Main Thread)
+    participant FMC as FocusModeController
+    participant Disk as focus_mode_state.json
+    participant Poller as FocusStatePoller (2s)
+    participant Backend as api.intentional.social
+    participant DB as Postgres (focus_sessions)
+    participant WS as FocusWebSocketClient
+    participant FM as FocusMonitor
+    participant WB as WebsiteBlocker
+
+    Note over User,WB: Happy Path — Manual Session Start
+
+    User-&gt;&gt;AppDelegate: Dashboard toggle → FOCUS_MODE_TOGGLE
+    AppDelegate-&gt;&gt;FMC: activate(intention:, source: .manual)
+    FMC-&gt;&gt;Disk: saveToDisk() {stateRaw: "focus", ...}
+    FMC--&gt;&gt;AppDelegate: onStateChanged(.off → .focus)
+    AppDelegate-&gt;&gt;AppDelegate: postFocusToggleToBackend("start")
+    AppDelegate-&gt;&gt;Backend: POST /focus/toggle {action: "start"}
+    Backend-&gt;&gt;DB: INSERT focus_sessions (expires_at = now + 12h)
+    DB--&gt;&gt;Backend: session_id
+    Backend--&gt;&gt;AppDelegate: {session_id, ...}
+    AppDelegate-&gt;&gt;AppDelegate: applyDefaultBlockingProfile()
+    AppDelegate-&gt;&gt;WB: updateDistractingSites([...domains])
+    AppDelegate-&gt;&gt;FM: onBlockChanged()
+    FM--&gt;&gt;User: Pill appears, timer starts, blocking active
+
+    Note over Poller,DB: Ongoing — Poller Every 2s
+
+    Poller-&gt;&gt;Backend: GET /focus/active (X-Device-ID header)
+    Backend-&gt;&gt;DB: SELECT WHERE status='active' AND expires_at &gt; now()
+    DB--&gt;&gt;Backend: {active: true, session_id, intention_id}
+    Backend--&gt;&gt;Poller: {active: true, ...}
+    Poller-&gt;&gt;Poller: prevActive=true, active=true, same session_id → no-op
+
+    Note over User,DB: Cross-device Stop — iPhone ends session
+
+    User-&gt;&gt;Backend: POST /focus/toggle {action: "stop"} (from iPhone)
+    Backend-&gt;&gt;DB: UPDATE focus_sessions SET status='ended'
+    DB--&gt;&gt;Backend: ok
+    Poller-&gt;&gt;Backend: GET /focus/active (next 2s tick)
+    Backend--&gt;&gt;Poller: {active: false}
+    Poller-&gt;&gt;FMC: deactivate(source: .crossDevice)
+    FMC-&gt;&gt;Disk: saveToDisk() {stateRaw: "off"}
+    FMC--&gt;&gt;AppDelegate: onStateChanged(.focus → .off)
+    AppDelegate-&gt;&gt;WB: updateDistractingSites([])
+    AppDelegate-&gt;&gt;FM: onBlockChanged() → stop enforcement
+    FM--&gt;&gt;User: Pill dismisses, blocking clears
+
+    Note over Poller,DB: Failure — Session TTL Expiry (12h)
+
+    Poller-&gt;&gt;Backend: GET /focus/active
+    Backend-&gt;&gt;DB: SELECT WHERE expires_at &gt; now() → 0 rows (12h elapsed)
+    Backend--&gt;&gt;Poller: {active: false}
+    Poller-&gt;&gt;Poller: source == .manual → disengageIfRemoteOriginated() NO-OP
+    Note right of Poller: Manual/schedule sessions NOT deactivated by TTL expiry!
+    Note right of Poller: Session lives on Mac despite being dead on backend.
+</code></pre>
+<hr/>
+<h2 id="files">Files<a class="headerlink" href="#files" title="Permanent link">¶</a></h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Lines</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Intentional/FocusModeController.swift</code></td>
+<td>~264</td>
+<td>State machine (OFF/FOCUS/BEDTIME), disk persistence, <code>onStateChanged</code> callback, schedule-guard on deactivation</td>
+</tr>
+<tr>
+<td><code>Intentional/FocusStatePoller.swift</code></td>
+<td>~185</td>
+<td>Polls <code>/focus/active</code> every 2s; drives <code>FocusModeController</code> activate/deactivate; ignores puck-triggered sessions per May 2026 product scope</td>
+</tr>
+<tr>
+<td><code>Intentional/FocusMonitor.swift</code></td>
+<td>~4194</td>
+<td>Desktop enforcement: app/tab scoring, distraction counter, nudges, overlays, interventions, rituals, celebration. Reads <code>focusModeController.isOn</code>.</td>
+</tr>
+<tr>
+<td><code>Intentional/ScheduleManager.swift</code></td>
+<td>~800+</td>
+<td>Manages daily schedule (<code>daily_schedule.json</code>), 10s block-check timer, <code>onBlockChanged</code> callback routing into <code>FocusModeController</code></td>
+</tr>
+<tr>
+<td><code>Intentional/AppDelegate.swift</code></td>
+<td>~2478</td>
+<td>Wires all components, hosts <code>focusModeController.onStateChanged</code> fanout callback (line 720), boot reconcile (line 893), initial block sync (line 1103)</td>
+</tr>
+<tr>
+<td><code>Intentional/BlockRitualController.swift</code></td>
+<td>~350</td>
+<td>Full-screen session start overlay (focus question, if-then plan, block edit). Called from <code>FocusMonitor.onBlockChanged</code></td>
+</tr>
+<tr>
+<td><code>Intentional/BlockEndRitualController.swift</code></td>
+<td>~400</td>
+<td>Full-screen end-of-block celebration carousel (focus score, app breakdown, up-next block)</td>
+</tr>
+</tbody>
+</table>
+<hr/>
+<h2 id="key-functions">Key functions<a class="headerlink" href="#key-functions" title="Permanent link">¶</a></h2>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>File</th>
+<th>Line (approx)</th>
+<th>What it does</th>
+<th>Called by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FocusModeController.activate(intention:intentionId:source:)</code></td>
+<td><code>FocusModeController.swift</code></td>
+<td>L169</td>
+<td>Transitions to <code>.focus</code>; idempotent on same state (updates metadata); fires <code>notify()</code></td>
+<td><code>AppDelegate.startFocusSession</code>, <code>FocusStatePoller.engage</code>, <code>ScheduleManager.onBlockChanged</code>, <code>FocusWebSocketClient.onFocusSignal</code></td>
+</tr>
+<tr>
+<td><code>FocusModeController.deactivate(source:)</code></td>
+<td><code>FocusModeController.swift</code></td>
+<td>L221</td>
+<td>Transitions to <code>.off</code>; guards against <code>.schedule</code> deactivation when backend session is still active</td>
+<td><code>AppDelegate.endFocusSession</code>, <code>FocusStatePoller.disengageIfRemoteOriginated</code>, <code>ScheduleManager.onBlockChanged</code></td>
+</tr>
+<tr>
+<td><code>FocusModeController.notify(old:new:period:)</code></td>
+<td><code>FocusModeController.swift</code></td>
+<td>L243</td>
+<td><code>saveToDisk()</code> then <code>DispatchQueue.main.async { onStateChanged(...); NotificationCenter post }</code></td>
+<td><code>activate</code>, <code>deactivate</code>, <code>activateBedtime</code></td>
+</tr>
+<tr>
+<td><code>FocusModeController.loadFromDisk()</code></td>
+<td><code>FocusModeController.swift</code></td>
+<td>L125</td>
+<td>Reads <code>focus_mode_state.json</code>, sets <code>state</code> + <code>currentPeriod</code> without firing callback</td>
+<td><code>FocusModeController.init()</code></td>
+</tr>
+<tr>
+<td><code>FocusStatePoller.poll()</code></td>
+<td><code>FocusStatePoller.swift</code></td>
+<td>L59</td>
+<td><code>async</code> — GET <code>/focus/active</code>, calls <code>applyTransition</code> on <code>MainActor</code></td>
+<td>2s <code>Timer</code> (<code>.common</code> RunLoop mode)</td>
+</tr>
+<tr>
+<td><code>FocusStatePoller.applyTransition(active:sessionId:triggeredBy:intentionId:)</code></td>
+<td><code>FocusStatePoller.swift</code></td>
+<td>L114</td>
+<td>Detects START / STOP / SESSION_CHANGE transitions; ignores <code>triggeredBy == "puck"</code></td>
+<td><code>poll()</code> (on <code>MainActor</code>)</td>
+</tr>
+<tr>
+<td><code>FocusStatePoller.disengageIfRemoteOriginated()</code></td>
+<td><code>FocusStatePoller.swift</code></td>
+<td>L177</td>
+<td>Only deactivates if <code>currentPeriod.source == .puck || .crossDevice</code>; manual/schedule sessions are not killed by backend stop</td>
+<td><code>applyTransition</code> on STOP detected</td>
+</tr>
+<tr>
+<td><code>AppDelegate.onStateChanged</code> (closure)</td>
+<td><code>AppDelegate.swift</code></td>
+<td>L720</td>
+<td>The master fanout: clears cache, injects synthetic block, fans out to earnedBrowse, focusMonitor, applies blocklist, runs sweep, pushes dashboard update</td>
+<td><code>FocusModeController.notify()</code></td>
+</tr>
+<tr>
+<td><code>AppDelegate.postFocusToggleToBackend(action:)</code></td>
+<td><code>AppDelegate.swift</code></td>
+<td>L1753</td>
+<td>Fire-and-forget POST <code>/focus/toggle</code> with <code>X-Device-ID</code>. No retry — next poller tick reconciles on failure</td>
+<td><code>onStateChanged</code> (for locally-originated transitions only)</td>
+</tr>
+<tr>
+<td><code>AppDelegate.applyDefaultBlockingProfile()</code></td>
+<td><code>AppDelegate.swift</code></td>
+<td>L1778</td>
+<td>Reads <code>blockingProfileManager.profiles.first(where: { $0.isDefault })</code>, pushes domains + bundleIds to <code>WebsiteBlocker</code> and <code>FocusMonitor</code></td>
+<td><code>onStateChanged</code> on enter-<code>.focus</code>; boot reconcile at line 895</td>
+</tr>
+<tr>
+<td><code>ScheduleManager.recalculateState(forceCallback:)</code></td>
+<td><code>ScheduleManager.swift</code></td>
+<td>~L700</td>
+<td>Computes <code>currentBlock</code> + <code>currentTimeState</code> from clock; fires <code>onBlockChanged</code> only on change (or if <code>forceCallback</code>)</td>
+<td>10s block-check timer; <code>pullFromBackend</code>; <code>injectFocusSessionBlock</code></td>
+</tr>
+<tr>
+<td><code>FocusMonitor.onBlockChanged()</code></td>
+<td><code>FocusMonitor.swift</code></td>
+<td>~L500</td>
+<td>Re-evaluates current app/tab, starts or stops enforcement, shows/dismisses start ritual</td>
+<td><code>AppDelegate.onStateChanged</code>; boot reconcile</td>
+</tr>
+<tr>
+<td><code>AppDelegate.checkForActiveFocusSession()</code></td>
+<td><code>AppDelegate.swift</code></td>
+<td>L2247</td>
+<td>Called when WebSocket connects; pulls <code>/focus/active</code> and re-engages session if active. Fallback for the window between app start and first poller tick.</td>
+<td><code>FocusWebSocketClient.onConnectionStateChanged</code></td>
+</tr>
+</tbody>
+</table>
+<hr/>
+<h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">¶</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Where</th>
+<th>Default</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>focus_mode_state.json</code></td>
+<td><code>~/Library/Application Support/Intentional/</code></td>
+<td><code>{stateRaw: "off"}</code></td>
+<td>Persisted state. <code>schemaVersion=2</code> adds <code>periodIntentionId</code>. v1 blobs decode cleanly (new field is optional).</td>
+</tr>
+<tr>
+<td><code>FOCUS_SESSION_TTL_HOURS</code></td>
+<td><code>intentional-backend/main.py</code> line 114</td>
+<td><code>12</code></td>
+<td>Hours before backend auto-expires a session with no stop. <code>/focus/active</code> filters on <code>expires_at &gt; now()</code>.</td>
+</tr>
+<tr>
+<td><code>FocusStatePoller.interval</code></td>
+<td><code>FocusStatePoller.swift</code> line 22</td>
+<td><code>2.0s</code></td>
+<td>Poll cadence. Timer uses <code>.tolerance = 0.5</code> and <code>.common</code> RunLoop mode.</td>
+</tr>
+<tr>
+<td><code>ScheduleManager.blockCheckTimer</code></td>
+<td><code>ScheduleManager.swift</code></td>
+<td>10s interval</td>
+<td>Drives block transitions from local schedule. Not reset on <code>/time_blocks</code> pull — always running.</td>
+</tr>
+<tr>
+<td><code>focus_mode_v1_migration_complete</code></td>
+<td><code>UserDefaults</code></td>
+<td><code>false</code> → set on first run</td>
+<td>One-shot migration wipe of <code>intentionalModeEnabled</code> + stale <code>.json</code> files from deleted controllers.</td>
+</tr>
+<tr>
+<td><code>strictModeEnabled</code></td>
+<td><code>UserDefaults</code></td>
+<td><code>false</code></td>
+<td>When true and no daemon, blocks <code>Cmd+Q</code>. When true with daemon, daemon relaunches after quit.</td>
+</tr>
+</tbody>
+</table>
+<hr/>
+<h2 id="edge-cases-limitations">Edge cases &amp; limitations<a class="headerlink" href="#edge-cases-limitations" title="Permanent link">¶</a></h2>
+<ul>
+<li>
+<p><strong>Backend TTL vs. local state divergence</strong>: A session started manually on Mac persists locally even after the 12h TTL expires on backend. <code>disengageIfRemoteOriginated()</code> explicitly skips deactivation for <code>.manual</code> and <code>.schedule</code> sources. This is intentional — the user's local session is the authority for locally-started sessions. But it means a user who left a 13-hour session running unknowingly has an un-killable local session on Mac.</p>
+</li>
+<li>
+<p><strong>Schedule-sourced deactivation guard</strong>: <code>FocusModeController.deactivate(source: .schedule)</code> is refused when <code>isBackendSessionActive() == true</code> (line 231). This is correct for Spec 1 sessions (manual via phone, not in <code>/time_blocks</code>). But if the backend session record is stale (stuck active after a crash), the schedule can never kill it locally — the user is stuck enforced until either: (a) the poller detects <code>active=false</code> (requires an explicit stop being posted somewhere), or (b) the session TTL expires (12h), but see above — TTL expiry only kills puck/crossDevice sessions, not manual ones.</p>
+</li>
+<li>
+<p><strong>Boot reconcile does not fire <code>onStateChanged</code></strong>: On app restart with <code>.focus</code> in disk state, enforcement is manually re-engaged via <code>applyDefaultBlockingProfile()</code> + <code>focusMonitor?.onBlockChanged()</code> (AppDelegate line 893–897). The <code>onStateChanged</code> callback does NOT fire. This means: close-the-noise sweep does not run, <code>earnedBrowseManager.onBlockChanged</code> does not run, <code>SwitchCoordinator</code> is not reset, and <code>MainWindow.pushFocusModeUpdate</code> does not fire. Dashboard state may show "off" until the user interacts with it or the next poller push.</p>
+</li>
+<li>
+<p><strong>Synthetic block injection race</strong>: When <code>onStateChanged</code> fires for <code>.off → .focus</code> and <code>scheduleManager.currentBlock == nil</code>, a synthetic <code>FocusBlock</code> is injected at line 768. This synthetic block sets <code>endHour: 23, endMinute: 59</code>. If the schedule later pulls a real block from <code>/time_blocks</code>, <code>recalculateState()</code> will replace the synthetic block — but <code>onBlockChanged</code> fires again, potentially re-triggering enforcement with mismatched state.</p>
+</li>
+<li>
+<p><strong>Duplicate activation path for <code>startFocusSession</code></strong>: <code>startFocusSession</code> (line 1674) calls <code>focusModeController?.activate(...)</code> then <code>applyFocusSession(...)</code>. <code>applyFocusSession</code> also calls <code>scheduleManager?.injectFocusSessionBlock(block)</code> and <code>focusMonitor?.onBlockChanged()</code>. Separately, <code>onStateChanged</code> also calls <code>focusMonitor?.onBlockChanged()</code>. This means <code>focusMonitor.onBlockChanged()</code> is called TWICE on a manual session start: once from <code>applyFocusSession</code> and once from the <code>onStateChanged</code> fanout. The ritual guard (<code>lastRitualShownForBlockId</code>) prevents the start ritual from showing twice, but the double-call is an opportunity for race conditions.</p>
+</li>
+<li>
+<p><strong>No immediate poll after wake</strong>: <code>SleepWakeMonitor.computerDidWake()</code> does not force an immediate <code>/focus/active</code> poll. The next natural timer tick (up to 2s) is the earliest the Mac's local state syncs with backend after wake. If the Mac wakes into a network-offline state and the session TTL expired during sleep, the local state remains <code>.focus</code> for an indeterminate period.</p>
+</li>
+<li>
+<p><strong><code>postFocusToggleToBackend</code> has no retry</strong>: The <code>URLSession.dataTask</code> in <code>postFocusToggleToBackend</code> (line 1762) logs errors but does NOT retry. A transient network failure means the session is not registered on the backend. The poller will detect <code>active: false</code> on its next tick (up to 2s) and — depending on the source — may deactivate the local session. For <code>.schedule</code> and <code>.manual</code> sessions, the poller does not deactivate (source guard), so the Mac stays enforced but the backend has no record. iPhone will see no active session and not enforce. This is the divergence bug described in <code>cross-repo-focus-sync-2026-04-28.md</code>.</p>
+</li>
+<li>
+<p><strong>Dashboard state after boot-reconcile</strong>: Because <code>onStateChanged</code> does not fire on boot reconcile, <code>mainWindowController?.pushFocusModeUpdate(state:)</code> does not run. The dashboard (WKWebView) loads with a stale state until either (a) the user opens it and <code>GET_FOCUS_MODE</code> is called, or (b) the next <code>onStateChanged</code> transition fires. If the user opens the dashboard before that, they may see a "Focus off" UI while enforcement is active.</p>
+</li>
+<li>
+<p><strong>WS and Poller race on session start</strong>: Both <code>FocusWebSocketClient.onFocusSignal</code> and <code>FocusStatePoller.applyTransition</code> can call <code>focusModeController.activate(...)</code> for the same event. <code>activate</code> is idempotent on same state/source — if the session_id is the same, the second call is a no-op. If session IDs differ (e.g., WS fires with session_id=A while poller fires 200ms later with session_id=B because the backend created a second session), the poller's <code>applyTransition</code> detects <code>active &amp;&amp; prevActive &amp;&amp; sessionId != prevSessionId</code> (line 137) and calls <code>engage(...)</code> again — which re-fires <code>activate(...)</code> and thus <code>onStateChanged</code>. The enforcement fanout runs twice.</p>
+</li>
+<li>
+<p><strong><code>triggeredBy == "puck"</code> sessions are ignored on Mac</strong>: Per the May 2026 product scope, puck-triggered focus sessions on the backend are explicitly ignored by the Mac client (FocusStatePoller line 126–129). The backend session row exists; Mac does not engage enforcement. This means if a user expects puck to trigger Mac blocking, it won't — this is a documented product decision, not a bug. It will cause confusion if the user tests by starting a session on iPhone with puck mode and expects Mac to enforce.</p>
+</li>
+<li>
+<p><strong>Sleep/wake does not restart the poller</strong>: <code>SleepWakeMonitor.computerDidWake()</code> calls <code>contentSafetyMonitor.onWake()</code> and the <code>onWake</code> callback (which drives <code>bedtimeEnforcer.onMacWoke()</code>). It does NOT restart <code>FocusStatePoller</code> or check <code>/focus/active</code> immediately after wake. The existing 2s timer will fire naturally after the RunLoop resumes, but there is a window of up to 2s where the Mac's local state and backend may be out of sync after wake — plus the time it takes the network to reconnect. In practice, the first poll fires within 2–5s of wake.</p>
+</li>
+<li>
+<p><strong>ScheduleManager pulls <code>/time_blocks</code> every 60s, poller polls every 2s</strong>: These two clocks are not synchronized. A block transition from the schedule fires <code>onBlockChanged</code>, which calls <code>focusModeController.activate(source: .schedule)</code>. Meanwhile, the poller may be mid-flight calling <code>/focus/active</code>. Both run on the main thread (poller via <code>await MainActor.run</code>, schedule via the main queue timer), so they don't race at the Swift level — but the ordering of two <code>MainActor.run</code> calls dispatched within the same 2s window is non-deterministic. If the schedule fires <code>.off</code> (block ended) while the poller fires <code>.focus</code> (backend still active), the poller wins if it runs last.</p>
+</li>
+</ul>
+<hr/>
+<h2 id="failure-modes-table">Failure modes table<a class="headerlink" href="#failure-modes-table" title="Permanent link">¶</a></h2>
+<p>This table is the core artifact for the session-loss bug hunt. Each row represents a distinct failure path that could cause the Mac to stop enforcing while the user believes a session is active. Rows marked <strong>HIGH</strong> are the most likely culprits and should be instrumented first.</p>
+<table>
+<thead>
+<tr>
+<th>Failure mode</th>
+<th>Trigger</th>
+<th>Detection</th>
+<th>What the user sees</th>
+<th>Hypothesis for "session loss"</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Backend TTL expires (12h)</strong></td>
+<td>Session started &gt; 12h ago and no stop was posted</td>
+<td><code>/focus/active</code> returns <code>active: false</code>; poller calls <code>disengageIfRemoteOriginated()</code></td>
+<td>Session ends silently if puck/crossDevice-sourced. Nothing if manual/schedule.</td>
+<td>UNLIKELY for manual sessions (guard refuses). POSSIBLE for puck-sourced sessions where user expected Mac to stay enforced.</td>
+</tr>
+<tr>
+<td><strong>Poller misidentifies source on session restore</strong></td>
+<td>App restarts mid-session; disk state says <code>.manual</code>, but poller sees <code>triggered_by: "puck"</code> on the backend row</td>
+<td>—</td>
+<td>Poller's <code>engage()</code> re-activates with <code>source: .crossDevice</code>; now the source is <code>.crossDevice</code> not <code>.manual</code>. A subsequent backend stop or TTL expiry WILL deactivate the session via <code>disengageIfRemoteOriginated()</code>.</td>
+<td>POSSIBLE — source mismatch after restart + TTL expiry is a real failure path. Disk says <code>.manual</code>; backend says <code>triggered_by: puck</code>; poller overwrites source to <code>.crossDevice</code>; TTL fires; session ends.</td>
+</tr>
+<tr>
+<td><strong>Disk write failure</strong></td>
+<td>Low disk space, permissions error, SIGKILL during <code>saveToDisk()</code></td>
+<td>Process-level; user would not see a crash</td>
+<td>On restart, <code>loadFromDisk()</code> returns no state; controller starts <code>.off</code>; enforcement is not re-engaged</td>
+<td>The <code>.atomic</code> write makes partial writes extremely rare, but SIGKILL between <code>saveToDisk()</code> return and <code>DispatchQueue.main.async</code> means the new state is on disk but <code>onStateChanged</code> never fired — no enforcement fanout ran for that transition.</td>
+</tr>
+<tr>
+<td><strong>Schedule fires <code>.off</code> while poller is in-flight</strong></td>
+<td>Block ends per local schedule at T+0; poller is checking backend at T+0.1; backend still says <code>active: true</code></td>
+<td>Both run on main thread so no mutex violation; ordering is non-deterministic</td>
+<td>If schedule's <code>.off</code> runs first: <code>FocusModeController.deactivate(source: .schedule)</code> is called. The guard at line 231 checks <code>isBackendSessionActive()</code> which reads <code>lastKnownActive</code>. If the poller hasn't updated <code>lastKnownActive</code> yet, the guard passes and the session ends locally despite backend saying active.</td>
+<td>PLAUSIBLE — this is the "schedule off wins before poller updates" race. <code>lastKnownActive</code> is stale for up to 2s after a backend state change.</td>
+</tr>
+<tr>
+<td><strong>Cross-device session-id mismatch</strong></td>
+<td>Mac has session_id=A in <code>lastKnownSessionId</code>; backend creates a new session B (user stopped and restarted on phone within 2s)</td>
+<td>Poller detects <code>active &amp;&amp; prevActive &amp;&amp; sessionId != prevSessionId</code>; calls <code>engage()</code> again</td>
+<td><code>onStateChanged</code> fires again; close-the-noise sweep re-runs; blocklist re-applied. User may see a second sweep toast.</td>
+<td>LOW — the fanout is additive, not destructive. The old session just gets overwritten. Could cause UX confusion but not session loss.</td>
+</tr>
+<tr>
+<td><strong>App quits mid-session, dock-launch without state restored</strong></td>
+<td>User force-quits app while session is active; <code>onWake</code>/dock click opens a fresh instance</td>
+<td><code>loadFromDisk()</code> should catch this — but if the app was killed before <code>saveToDisk()</code> completed...</td>
+<td>If disk state is <code>.off</code> (SIGKILL before write), the boot reconcile gate at line 893 doesn't fire. Enforcement is not re-engaged until the poller's first tick at ~2s post-launch, if backend says active.</td>
+<td>POSSIBLE if source is <code>.crossDevice</code> or <code>.puck</code>. For <code>.manual</code>/<code>.schedule</code>, the poller won't re-engage (it only activates; it won't flip a dead-state Mac back to enforcing by design). Actually: <code>poll()</code> → <code>applyTransition()</code> → <code>engage()</code> → <code>activate(source: .crossDevice)</code> DOES fire. So a killed <code>.manual</code> session would be re-activated as <code>.crossDevice</code> on the next tick.</td>
+</tr>
+<tr>
+<td><strong>Watchdog SIGKILL during transition</strong></td>
+<td>Strict-mode watchdog kills and relaunches app mid <code>onStateChanged</code> fanout</td>
+<td>—</td>
+<td>On relaunch, the new state was written to disk before the fanout. The boot reconcile re-engages enforcement. The fanout's mid-stream work (close-the-noise sweep, push dashboard) is lost.</td>
+<td>LOW — the disk-write-before-fanout design protects state; only transient fanout effects are lost.</td>
+</tr>
+<tr>
+<td><strong>ScheduleManager fires <code>.off</code> between contiguous blocks</strong></td>
+<td>Two blocks are adjacent (block A ends at 12:00, block B starts at 12:00); the 10s timer fires <code>.off</code> at 12:00:05 before it fires <code>.focus</code> at the next tick</td>
+<td><code>recalculateState()</code> computes the state from clock at each tick</td>
+<td>A 10-second gap between adjacent blocks where enforcement is briefly off. If the user is on a distracting site during this 10s, the blocker has no session to enforce.</td>
+<td>MEDIUM — this is a known behavior of the 10s tick resolution. Back-to-back blocks with 0-second gap can still produce a momentary <code>.off</code> if the timer fires at exactly the boundary.</td>
+</tr>
+<tr>
+<td><strong><code>FocusWebSocketClient</code> JWT expiry + failed refresh</strong></td>
+<td>JWT expires (15-min TTL); <code>onAuthExpired</code> fires; <code>authRefresh()</code> fails (e.g., Supabase session revoked)</td>
+<td>WS permanently disconnected; no cross-device start/stop signals arrive</td>
+<td>Cross-device session starts/stops are not picked up by WS. Poller still runs, so backend-side events still propagate within 2s via polling.</td>
+<td>MEDIUM — WS being dead is fine as long as poller works. Risk only if BOTH WS and network fail simultaneously.</td>
+</tr>
+<tr>
+<td><strong><code>postFocusToggleToBackend</code> fails silently (network error)</strong></td>
+<td>Mac is offline when user manually starts a session; fire-and-forget POST returns error</td>
+<td>Error is logged but not retried; backend has no record of the session</td>
+<td>Poller next tick: <code>/focus/active</code> returns <code>active: false</code>; for <code>.manual</code> source the poller does not deactivate — enforcement continues locally but backend and other devices have no session record</td>
+<td>HIGH — this is the primary mechanism for the "Mac is enforcing but iPhone shows no session" divergence bug. Manual start with offline POST = permanent local-only session.</td>
+</tr>
+<tr>
+<td><strong><code>FocusWebSocketClient</code> JWT expiry + failed refresh</strong></td>
+<td>JWT expires (15-min TTL); <code>onAuthExpired</code> fires; <code>authRefresh()</code> fails (e.g., Supabase session revoked)</td>
+<td>WS permanently disconnected; no cross-device start/stop signals arrive</td>
+<td>Cross-device session starts/stops are not picked up. Poller still runs, so backend-side events still propagate within 2s.</td>
+<td>MEDIUM — WS being dead is fine as long as poller works. The risk is if BOTH fail (network partition + stale JWT).</td>
+</tr>
+<tr>
+<td><strong>Sleep/wake: poller's Timer has not fired yet</strong></td>
+<td>Mac wakes from sleep; network reconnects in 3s; Timer fires at T+4</td>
+<td>User activity log would show 4s gap</td>
+<td>4s window where Mac's enforcement is based on pre-sleep state. If backend stopped the session during sleep (TTL, iPhone stop), Mac enforces for those extra 4s.</td>
+<td>LOW — 4s is negligible unless combined with another failure mode.</td>
+</tr>
+<tr>
+<td><strong><code>earnedBrowseManager.onBlockChanged</code> runs after <code>focusMonitor.onBlockChanged</code></strong></td>
+<td>Callback ordering bug: if something re-orders the AppDelegate fanout</td>
+<td>—</td>
+<td><code>focusMonitor.recordWorkTick()</code> reads <code>activeBlockId</code> which is nil because <code>earnedBrowse.onBlockChanged</code> hasn't set it yet</td>
+<td>LATENT — the code has a comment (AppDelegate line 786) explicitly preserving the order. But any future refactor that inlines or re-orders the fanout could re-introduce this.</td>
+</tr>
+</tbody>
+</table>
+<hr/>
+<h2 id="dead-code-candidates">Dead code candidates<a class="headerlink" href="#dead-code-candidates" title="Permanent link">¶</a></h2>
+<h3 id="confirmed-deleted-april-2026-consolidation">Confirmed deleted (April 2026 consolidation)<a class="headerlink" href="#confirmed-deleted-april-2026-consolidation" title="Permanent link">¶</a></h3>
+<p><strong><code>IntentionalModeController</code></strong> — Deleted in Task 9 of the focus consolidation plan (<code>docs/superpowers/plans/2026-04-27-focus-mode-consolidation.md</code>). Verification:
+<div class="highlight"><pre><span></span><code><a href="#__codelineno-2-1" id="__codelineno-2-1" name="__codelineno-2-1"></a>find<span class="w"> </span>Intentional/<span class="w"> </span>-name<span class="w"> </span><span class="s2">"IntentionalModeController.swift"</span>
+<a href="#__codelineno-2-2" id="__codelineno-2-2" name="__codelineno-2-2"></a><span class="c1"># → no output (file is gone)</span>
+</code></pre></div>
+Remaining references are all comments or migration cleanup code in <code>AppDelegate.swift</code> (lines 331, 344, 357, 712) and <code>FocusModeController.swift</code> (line 6). These are documentation references, not stale callers. Status: <strong>clean</strong>.</p>
+<p><strong><code>FocusSessionManager</code></strong> — Deleted in the same consolidation. Same verification pattern. Remaining references are comments in <code>AppDelegate.swift</code> (lines 332, 357, 712) and <code>FocusModeController.swift</code> (line 6). Status: <strong>clean</strong>.</p>
+<p><strong><code>TimeState</code> 7-case enum</strong> — Was <code>ScheduleManager.TimeState</code> with cases: <code>working</code>, <code>freeTime</code>, <code>unplanned</code>, <code>noPlan</code>, <code>betweenBlocks</code>, <code>prework</code>, <code>postwork</code> (or similar). Now consolidated to 3 cases: <code>.off</code>, <code>.focus</code>, <code>.bedtime</code> (ScheduleManager.swift line 258–266). Verification:
+<div class="highlight"><pre><span></span><code><a href="#__codelineno-3-1" id="__codelineno-3-1" name="__codelineno-3-1"></a>grep<span class="w"> </span>-rn<span class="w"> </span><span class="s2">"case unplanned\|case noPlan\|case freeTime\|case betweenBlocks\|case working\|case prework\|case postwork"</span><span class="w"> </span>Intentional/
+<a href="#__codelineno-3-2" id="__codelineno-3-2" name="__codelineno-3-2"></a><span class="c1"># → no Swift hits (only HTML dashboard string "extraTimeState" which is a different variable)</span>
+</code></pre></div>
+Status: <strong>clean</strong>.</p>
+<h3 id="stale-handlers-still-wired-not-deleted-potential-cleanup-targets">Stale handlers still wired (not deleted — potential cleanup targets)<a class="headerlink" href="#stale-handlers-still-wired-not-deleted-potential-cleanup-targets" title="Permanent link">¶</a></h3>
+<p><strong><code>handleSaveIntentionalMode</code> in <code>MainWindow.swift</code> (line 1740):</strong> The IntentionalMode UI was removed from the dashboard, but the Swift handler still exists and reads/writes <code>intentionalModeEnabled</code>, <code>intentionalModeSchedule</code>, <code>intentionalModeGracePeriod</code>, <code>intentionalModeCustomSchedule</code> UserDefaults keys. The dashboard still calls <code>handleSaveIntentionalMode</code> (via <code>saveAllSettings</code>), meaning the dead handler runs on every settings save and populates these keys. <code>MainWindow.swift</code> line 1156 also returns these keys in <code>GET_SETTINGS</code>. The handler is <strong>not broken</strong> (it's harmless), but it is dead product logic that could be removed. Flag for cleanup.</p>
+<p><strong><code>aiModel</code> setting persisted as <code>"apple"</code> default in <code>ScheduleManager.aiModel</code>:</strong> The <code>ScheduleManager.swift</code> line 305 stores <code>aiModel: String = "apple"</code>. The CLAUDE.md and user memory both say the user uses Qwen3-4B, not Apple Foundation Models. The default <code>"apple"</code> will always fall through to Qwen unless explicitly changed. Worth auditing whether <code>RelevanceScorer</code> reads this field or uses its own logic.</p>
+<p><strong><code>FocusWebSocketClient</code> wired in parallel with <code>FocusStatePoller</code>:</strong> Both drive <code>FocusModeController</code> for cross-device signals. The <code>cross-repo-focus-sync-2026-04-28.md</code> document explicitly notes WS removal as follow-up cleanup. The WS is still wired (AppDelegate line 929–994). It is not dead code — it still functions. But the polling path carries the load; WS adds JWT refresh complexity and reconnect fragility for marginal benefit.</p>
+<h3 id="potentially-unreachable-branches">Potentially unreachable branches<a class="headerlink" href="#potentially-unreachable-branches" title="Permanent link">¶</a></h3>
+<p><strong><code>FocusStatePoller.engage()</code> with <code>intentionId == nil</code> + <code>triggeredBy != "puck"</code></strong> (FocusStatePoller.swift line 163): When the backend session has no <code>intention_id</code> and was not triggered by puck, the fallback intention name is <code>"Focus session"</code>. This branch is currently reachable for any session started before Spec 1 (intentions backend) rolled out. As Spec 1 becomes universal, this will be dead code.</p>
+<p><strong><code>BlockingProfileManager.mergedBlockList</code> for <code>.isDefault</code></strong> (AppDelegate line 1780): <code>applyDefaultBlockingProfile()</code> calls <code>manager.profiles.first(where: { $0.isDefault })</code>. If no profile has <code>isDefault = true</code>, it falls through to <code>applyAlwaysActiveProfiles()</code>. The Spec 1 migration replaces profiles with Intentions; once that's complete, <code>applyDefaultBlockingProfile</code> will always fall through. This path will become unreachable.</p>
+<hr/>
+<h2 id="decision-history">Decision history<a class="headerlink" href="#decision-history" title="Permanent link">¶</a></h2>
+<ul>
+<li>
+<p><strong>2026-05-21</strong> — Feature doc written as session-loss investigation artifact. Deep-read of all 7 source files. Documented the boot-reconcile gap, the schedule/poller race, the TTL-vs-manual-source interaction, and the handleSaveIntentionalMode dead handler.</p>
+</li>
+<li>
+<p><strong>2026-05-03</strong> — Spec 1 (Intentions): <code>FocusModeController.Period</code> gained <code>intentionId: UUID?</code>. Schema version bumped to 2 in <code>PersistedState</code>. <code>FocusStatePoller.engage()</code> now resolves intention name from <code>IntentionStore</code> using <code>intention_id</code> from the backend session row.</p>
+</li>
+<li>
+<p><strong>2026-05-03</strong> — Spec 1 (Intentions): Poller's <code>engage()</code> now resolves Intention name from <code>IntentionStore</code> via the <code>intention_id</code> on the backend session. <code>FocusModeController.Period</code> gained <code>intentionId: UUID?</code>. <code>PersistedState</code> schema bumped to v2.</p>
+</li>
+<li>
+<p><strong>2026-04-28</strong> — <code>FocusStatePoller</code> created as primary cross-device signal path. Polling every 2s with <code>X-Device-ID</code> auth (no JWT expiry). Parallel to <code>FocusWebSocketClient</code>; both idempotent; WS remains wired. Backend gained <code>expires_at</code> TTL column on <code>focus_sessions</code> (migration 012). See <code>docs/cross-repo-focus-sync-2026-04-28.md</code>.</p>
+</li>
+<li>
+<p><strong>2026-04-27</strong> — April 2026 consolidation: <code>IntentionalModeController</code> + <code>FocusSessionManager</code> deleted (~700 lines net). <code>FocusModeController</code> introduced with 3 states (OFF/FOCUS/BEDTIME). All enforcement paths now read <code>focusModeController.isOn</code> instead of inferring from <code>TimeState</code> / session presence. <code>ScheduleManager.TimeState</code> trimmed from 7 cases to 3. See <code>docs/FOCUS_CONCEPTS_SIMPLIFICATION.md</code> and <code>docs/superpowers/plans/2026-04-27-focus-mode-consolidation.md</code>.</p>
+</li>
+<li>
+<p><strong>2026-04-27</strong> — <code>FocusModeController.deactivate(source: .schedule)</code> guard added to refuse schedule-sourced deactivations when backend session is still active. Prevents <code>ScheduleManager</code>'s 60s <code>/time_blocks</code> pull from killing Spec 1 manual sessions that don't appear in the schedule table.</p>
+</li>
+<li>
+<p><strong>2026-04-27</strong> — Disk persistence added to <code>FocusModeController</code> (<code>loadFromDisk</code> / <code>saveToDisk</code>). State path <code>~/Library/Application Support/Intentional/focus_mode_state.json</code>. Atomic write. <code>saveToDisk</code> runs before <code>DispatchQueue.main.async</code> fanout to survive SIGKILL between write and callback dispatch. See Known Bug Fix #11 in <code>CLAUDE.md</code>.</p>
+</li>
+<li>
+<p><strong>Pre-2026-04-27</strong> — <code>FocusSessionManager</code> held session state in a local <code>focus_session.json</code>. <code>IntentionalModeController</code> held "always-on" vs "scheduled" mode in UserDefaults. Nine overlapping state concepts caused recurring desync bugs (screen red without session, focus gate not engaging on cross-device). This was the motivation for the April 2026 consolidation.</p>
+</li>
+</ul>
+</article>
+</div>
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+</div>
+<button class="md-top md-icon" data-md-component="top" hidden="" type="button">
+<svg viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"></path></svg>
+  Back to top
+</button>
+</main>
+<footer class="md-footer">
+<div class="md-footer-meta md-typeset">
+<div class="md-footer-meta__inner md-grid">
+<div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" rel="noopener" target="_blank">
+      Material for MkDocs
+    </a>
+</div>
+</div>
+</div>
+</footer>
+</div>
+<div class="md-dialog" data-md-component="dialog">
+<div class="md-dialog__inner md-typeset"></div>
+</div>
+<script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "search.suggest", "search.highlight", "content.code.annotate", "content.code.copy"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+<script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+<script type="module">import mermaid from "https://unpkg.com/mermaid@10.4.0/dist/mermaid.esm.min.mjs";
+window.mermaidConfig = {default: {
+    startOnLoad: false
+}};</script></body>
+</html>

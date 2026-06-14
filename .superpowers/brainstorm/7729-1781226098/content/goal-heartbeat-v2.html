@@ -1,0 +1,115 @@
+<h2>v2 — the goal heartbeat</h2>
+<p class="subtitle">The fix for goal amnesia: commit a daily MIX in the morning (suggested from weekly pace), then the app re-anchors you to it at every natural boundary — session ends, idle hours, evening. Try the two interactive bits.</p>
+
+<style>
+  .panel { background:#101310; border:1px solid rgba(255,255,255,.1); border-radius:14px; padding:18px 20px; margin-bottom:18px; }
+  .panel .when { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#FF7A2E; font-weight:700; margin-bottom:4px; }
+  .panel h3 { margin:0 0 10px; font-size:16px; }
+  .mock { background:#0a0c0a; border:1px solid rgba(255,255,255,.12); border-radius:10px; padding:14px 16px; font-size:13px; margin:10px 0; }
+  .mock .q { font-size:15px; font-weight:800; margin-bottom:10px; }
+  .why { color:rgba(255,255,255,.5); font-size:12.5px; margin-top:8px; }
+  .why b { color:rgba(255,255,255,.75); }
+  .btn { background:linear-gradient(160deg,#FF4D5E,#FF7A2E,#FFB347); color:#1a1110; font-weight:800; border-radius:99px; padding:7px 14px; font-size:12px; display:inline-block; cursor:pointer; }
+  .ghost { border:1px solid rgba(255,255,255,.25); color:rgba(255,255,255,.7); border-radius:99px; padding:7px 14px; font-size:12px; display:inline-block; cursor:pointer; }
+  .mixrow { display:flex; align-items:center; gap:10px; margin:8px 0; }
+  .mixrow .g { width:230px; font-size:13px; }
+  .mixrow .g small { display:block; color:rgba(255,255,255,.4); font-size:11px; }
+  .mixrow .hrs { display:flex; gap:5px; }
+  .hrs span { border:1px solid rgba(255,255,255,.2); border-radius:7px; padding:4px 9px; font-size:12px; cursor:pointer; color:rgba(255,255,255,.65); }
+  .hrs span.on { background:rgba(255,122,46,.18); border-color:#FF7A2E; color:#FFB347; font-weight:700; }
+  .meter { height:7px; background:rgba(255,255,255,.07); border-radius:99px; overflow:hidden; margin-top:4px; }
+  .meter i { display:block; height:100%; background:linear-gradient(90deg,#FF7A2E,#FFB347); }
+  .pillmock { background:#15181f; border:1px solid rgba(255,255,255,.18); border-radius:99px; padding:9px 16px; display:inline-flex; gap:10px; align-items:center; font-size:12.5px; box-shadow:0 6px 18px rgba(0,0,0,.5); }
+  .pillmock b { color:#FFB347; }
+  .coach { border-left:3px solid #FF7A2E; background:rgba(255,122,46,.07); border-radius:0 9px 9px 0; padding:10px 14px; font-size:13.5px; margin:10px 0; }
+  .coach small { display:block; color:rgba(255,255,255,.4); font-size:11px; margin-top:5px; }
+</style>
+
+<div class="panel">
+  <div class="when">8:50 AM — 20 seconds, not a planning ceremony</div>
+  <h3>① Commit today's mix — suggested from your weekly pace</h3>
+  <div class="mock">
+    <div class="q">Where's today going? <span style="font-weight:400;color:rgba(255,255,255,.45);font-size:12px">(suggested to stay on pace — tap to adjust)</span></div>
+    <div class="mixrow">
+      <div class="g">🎯 Interview pipelines <small>week: 2h of 10h — behind pace</small></div>
+      <div class="hrs" data-goal="pipelines"><span>1h</span><span>2h</span><span class="on">3h</span><span>4h</span></div>
+    </div>
+    <div class="mixrow">
+      <div class="g">📓 Ship Intentional v1 <small>week: 6h of 8h — ahead</small></div>
+      <div class="hrs" data-goal="ship"><span class="on">1h</span><span>2h</span><span>3h</span><span>—</span></div>
+    </div>
+    <div style="margin-top:12px"><span class="btn" onclick="this.textContent='✓ Committed — 3h pipelines, 1h ship'">Sounds right — commit it</span> &nbsp;<span class="ghost">Just give me one target</span></div>
+  </div>
+  <div class="why"><b>Why:</b> the suggestion is pure math — (weekly target − done so far) ÷ days left. The user adjusts with taps, not typing. "Commit" is the keyword: this becomes today's contract, and every later nudge quotes it back. The "one target" escape stays for low-capacity days.</div>
+</div>
+
+<div class="panel">
+  <div class="when">ALL DAY — Today tab + pill</div>
+  <h3>② The mix is the scoreboard, not a list you forget</h3>
+  <div class="mock">
+    <div class="mixrow"><div class="g">🎯 Interview pipelines</div><div style="flex:1"><div class="meter"><i style="width:38%"></i></div></div><div style="font-size:12px;color:rgba(255,255,255,.55)">1h 10m / 3h</div></div>
+    <div class="mixrow"><div class="g">📓 Ship v1</div><div style="flex:1"><div class="meter"><i style="width:100%"></i></div></div><div style="font-size:12px;color:#5dbf7a">1h ✓</div></div>
+  </div>
+  <div style="margin-top:6px"><span class="pillmock">🎯 <b>1h 10m / 3h</b> pipelines · 25:00 ▸</span></div>
+  <div class="why"><b>Why:</b> session minutes auto-attribute to goals (sessions are already goal-linked). The pill carries the day-meter so the contract is literally on screen all day. Calendar still exists below for those who schedule; the meters don't require it.</div>
+</div>
+
+<div class="panel">
+  <div class="when">SESSION END — the natural boundary (already a celebration moment)</div>
+  <h3>③ The check-in: the coach speaks at boundaries, with your own numbers</h3>
+  <div class="mock">
+    <div class="coach" id="coachline">"That's 1h 35m on pipelines — past halfway, and it's only 1pm. One more 25 would beat your best Tuesday in three weeks."<small>AI-phrased from facts: goal, budget, time-of-day, history. Never invents numbers; phrasing varies so it doesn't go invisible.</small></div>
+    <span class="btn" onclick="nextLine()">Another 25 on pipelines</span> &nbsp;
+    <span class="ghost">Switch to Ship v1</span> &nbsp;
+    <span class="ghost">Break — I've earned 6 min</span>
+  </div>
+  <div class="why"><b>Why:</b> session end is when motivation decides between momentum and Instagram. Three choices, all legitimate (momentum / other goal / earned break). Tap the orange button to cycle example coach lines.</div>
+</div>
+
+<div class="panel">
+  <div class="when">2:00 PM — no session for 70 min, budget unmet</div>
+  <h3>④ The hourly heartbeat (free time only, contract-quoting, capped)</h3>
+  <div><span class="pillmock">🎯 You said 3h on pipelines — you're at 1h 35m with the afternoon left. <span class="btn" style="font-size:11px;padding:5px 11px">Start a 25</span> <span style="color:rgba(255,255,255,.4);font-size:11px">later</span></span></div>
+  <div class="why"><b>Why this isn't the old nag we killed:</b> the calm-down pass removed the generic "what are you doing?" prompt because it lectured. This one quotes <i>the user's own morning commitment</i> — a contract reminder, not a scold. Hard rules: never during a session, never if budgets met, max 3/day, "later" snoozes an hour, quiet after 9pm.</div>
+</div>
+
+<div class="panel">
+  <div class="when">8:30 PM</div>
+  <h3>⑤ Evening: the contract settles</h3>
+  <div class="mock">
+    <div class="q">Pipelines 2h 40m of 3h · Ship v1 1h ✓</div>
+    <div style="color:rgba(255,255,255,.55);font-size:12px">Week pace: pipelines now <b style="color:#5dbf7a">back on track</b> · timeline below · 12 min scroll banked · tomorrow's mix pre-suggested from tonight's math</div>
+  </div>
+  <div class="why"><b>Why:</b> the same numbers roll into the weekly review and (v1.1) the partner email. One data spine: weekly targets → daily mix → session attribution → evening settle → week pace.</div>
+</div>
+
+<h3 style="margin-top:26px">How chatty should the heartbeat be?</h3>
+<div class="options">
+  <div class="option" data-choice="boundaries-only" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content"><h3>Boundaries only</h3><p>Check-ins at session ends + evening. No time-based pings ever. Quietest; relies on you starting sessions.</p></div>
+  </div>
+  <div class="option" data-choice="boundaries-plus-heartbeat" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content"><h3>Boundaries + capped heartbeat (recommended)</h3><p>Session-end check-ins, plus the hourly contract-reminder when idle and behind budget — max 3/day, snoozable.</p></div>
+  </div>
+  <div class="option" data-choice="full-coach" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content"><h3>Full coach</h3><p>B, plus it also speaks on drift and at midday regardless. Maximum re-anchoring, real nag risk.</p></div>
+  </div>
+</div>
+
+<script>
+const lines = [
+  '"That\'s 1h 35m on pipelines — past halfway, and it\'s only 1pm. One more 25 would beat your best Tuesday in three weeks."',
+  '"Ship v1 is done for the day. Pipelines needs 85 more minutes — three songs\' worth of emails. Now or after lunch?"',
+  '"You\'ve focused 2h 10m before noon. That\'s your strongest morning this week. Pipelines is 50 minutes from green."',
+  '"Halfway through the afternoon, 1h 25m left on the contract. One 25-minute block makes tomorrow\'s suggestion smaller."'
+];
+let li = 0;
+function nextLine() {
+  li = (li + 1) % lines.length;
+  const el = document.getElementById('coachline');
+  el.childNodes[0].textContent = lines[li];
+}
+</script>

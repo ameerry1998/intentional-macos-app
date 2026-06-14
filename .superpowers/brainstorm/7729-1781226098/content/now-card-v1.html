@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Now Card — interactive prototype v1</title>
+<style>
+  :root {
+    --bg: #0a0c0a; --panel: #111411; --card: #161916;
+    --warm-1: #FF4D5E; --warm-2: #FF7A2E; --warm-3: #FFB347;
+    --grad: linear-gradient(160deg, #FF4D5E 0%, #FF7A2E 55%, #FFB347 100%);
+    --t1: #f7f8f8; --t2: rgba(255,255,255,.62); --t3: rgba(255,255,255,.36);
+    --b1: rgba(255,255,255,.07); --b2: rgba(255,255,255,.12);
+    --green: #5dbf7a; --red: #e05d5d;
+    --font: "Nunito", -apple-system, BlinkMacSystemFont, "SF Pro", sans-serif;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#000; color:var(--t1); font-family:var(--font); padding:18px; }
+  .hint { max-width:1060px; margin:0 auto 14px; color:var(--t3); font-size:13px; }
+  .hint b { color:var(--warm-2); }
+
+  /* ===== app chrome ===== */
+  .window { max-width:1060px; margin:0 auto; background:var(--bg); border:1px solid var(--b1); border-radius:14px; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.6); }
+  .titlebar { height:34px; background:#0d0f0d; display:flex; align-items:center; padding:0 12px; gap:7px; border-bottom:1px solid var(--b1); }
+  .dot { width:11px; height:11px; border-radius:50%; background:#2c2f2c; }
+  .titlebar span { color:var(--t3); font-size:12px; margin-left:8px; }
+  .frame { display:flex; min-height:640px; }
+  .sidebar { width:172px; background:var(--panel); border-right:1px solid var(--b1); padding:16px 10px; display:flex; flex-direction:column; }
+  .brand { color:var(--warm-2); font-weight:800; font-size:14px; padding:0 8px 14px; }
+  .nav { display:flex; flex-direction:column; gap:2px; }
+  .nav a { color:var(--t2); text-decoration:none; font-size:13px; padding:7px 10px; border-radius:8px; }
+  .nav a.active { background:rgba(255,122,46,.13); color:var(--warm-3); font-weight:700; }
+  .side-bottom { margin-top:auto; font-size:11.5px; color:var(--t3); padding:8px 10px; border-top:1px solid var(--b1); }
+  .main { flex:1; padding:26px 30px; }
+
+  /* ===== protection banner (problem B1 fix, shown idle state) ===== */
+  .prot-banner { display:none; align-items:center; gap:10px; background:rgba(224,93,93,.12); border:1px solid rgba(224,93,93,.35); color:#ff9b9b; border-radius:10px; padding:10px 14px; font-size:13px; margin-bottom:18px; }
+  .prot-banner button { margin-left:auto; background:var(--red); border:none; color:#fff; font-weight:700; font-size:12.5px; padding:6px 12px; border-radius:8px; cursor:pointer; }
+  .prot-banner.show { display:flex; }
+
+  /* ===== NOW CARD ===== */
+  .now { background:var(--card); border:1px solid var(--b2); border-radius:16px; padding:28px; margin-bottom:22px; position:relative; overflow:hidden; }
+  .now::before { content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--grad); }
+  .now .label { font-size:11px; letter-spacing:.09em; text-transform:uppercase; color:var(--t3); font-weight:700; margin-bottom:14px; }
+
+  /* idle */
+  .now-idle h1 { font-size:26px; font-weight:800; margin-bottom:16px; }
+  .task-input { width:100%; background:#0d100d; border:1px solid var(--b2); border-radius:12px; color:var(--t1); font-size:16px; font-family:var(--font); padding:14px 16px; outline:none; }
+  .task-input:focus { border-color:var(--warm-2); }
+  .chips { display:flex; gap:8px; margin:12px 0 18px; flex-wrap:wrap; }
+  .chip { font-size:12.5px; color:var(--t2); border:1px solid var(--b2); padding:5px 12px; border-radius:99px; cursor:pointer; }
+  .chip:hover { border-color:var(--warm-2); color:var(--warm-3); }
+  .chip.sel { background:rgba(255,122,46,.15); border-color:var(--warm-2); color:var(--warm-3); }
+  .start-row { display:flex; align-items:center; gap:14px; }
+  .btn-start { background:var(--grad); border:none; color:#1a1110; font-weight:800; font-size:15px; padding:13px 26px; border-radius:99px; cursor:pointer; }
+  .btn-start:disabled { opacity:.35; cursor:default; }
+  .start-sub { color:var(--t3); font-size:12.5px; }
+
+  /* focusing */
+  .now-focus { display:none; }
+  .focus-top { display:flex; align-items:baseline; gap:14px; }
+  .focus-goal { font-size:19px; font-weight:800; }
+  .focus-status { font-size:12.5px; color:var(--green); }
+  .focus-status::before { content:"●"; margin-right:5px; }
+  .timer { font-size:54px; font-weight:800; letter-spacing:.01em; margin:10px 0 2px; font-variant-numeric:tabular-nums; }
+  .focus-meta { display:flex; gap:26px; color:var(--t2); font-size:13px; margin:8px 0 18px; }
+  .focus-meta b { color:var(--t1); }
+  .focus-meta .earn b { color:var(--warm-3); }
+  .bar { height:6px; border-radius:99px; background:#0d100d; overflow:hidden; margin-bottom:18px; }
+  .bar i { display:block; height:100%; width:78%; background:var(--grad); border-radius:99px; }
+  .focus-actions { display:flex; gap:10px; }
+  .btn-ghost { background:transparent; border:1px solid var(--b2); color:var(--t2); font-size:13px; font-weight:700; padding:9px 18px; border-radius:99px; cursor:pointer; }
+  .btn-ghost:hover { border-color:var(--t2); }
+  .capture { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  .capture input { background:#0d100d; border:1px solid var(--b1); border-radius:99px; color:var(--t1); font-size:12.5px; padding:8px 14px; width:230px; outline:none; font-family:var(--font); }
+  .capture .ok { color:var(--green); font-size:12px; display:none; }
+
+  /* evening */
+  .now-evening { display:none; }
+  .eve-line { font-size:21px; font-weight:800; margin-bottom:6px; }
+  .eve-sub { color:var(--t2); font-size:13.5px; margin-bottom:16px; }
+  .eve-sub b { color:var(--warm-3); }
+
+  /* ===== timeline ===== */
+  .tl { background:var(--card); border:1px solid var(--b1); border-radius:16px; padding:20px 24px; }
+  .tl h3 { font-size:13px; color:var(--t3); text-transform:uppercase; letter-spacing:.07em; margin-bottom:14px; }
+  .tl-rows { display:flex; flex-direction:column; gap:6px; }
+  .tl-row { display:flex; align-items:center; gap:12px; }
+  .tl-time { width:52px; color:var(--t3); font-size:11.5px; text-align:right; flex-shrink:0; }
+  .tl-track { flex:1; height:26px; border-radius:7px; background:rgba(255,255,255,.025); position:relative; }
+  .seg { position:absolute; top:0; bottom:0; border-radius:7px; font-size:11px; display:flex; align-items:center; padding:0 9px; color:#0d0d0d; font-weight:700; white-space:nowrap; overflow:hidden; }
+  .seg.work { background:#7fd49a; }
+  .seg.neutral { background:#8b93a7; color:#0d0d0d; }
+  .seg.drift { background:#e08484; }
+  .seg.session { outline:2px solid var(--warm-2); outline-offset:1px; }
+  .tl-empty { color:var(--t3); font-size:13px; padding:18px 0; text-align:center; }
+  .tl-now-label { font-size:11px; color:var(--warm-2); }
+  .legend { display:flex; gap:16px; margin-top:12px; color:var(--t3); font-size:11.5px; }
+  .legend i { display:inline-block; width:9px; height:9px; border-radius:3px; margin-right:5px; }
+
+  /* state switch (prototype control) */
+  .proto-controls { max-width:1060px; margin:14px auto 0; display:flex; gap:8px; align-items:center; }
+  .proto-controls span { color:var(--t3); font-size:12px; margin-right:4px; }
+  .pbtn { background:#15181f; border:1px solid var(--b2); color:var(--t2); font-size:12.5px; padding:7px 14px; border-radius:8px; cursor:pointer; font-family:var(--font); }
+  .pbtn.active { border-color:var(--warm-2); color:var(--warm-3); }
+</style>
+</head>
+<body>
+
+<div class="hint">This is the proposed <b>Today tab rebuilt around the Now card</b> — live prototype, not a picture. <b>Type a task and press Start</b> to feel the morning flow (timer really runs). Use the state buttons below to jump to any state. Reply in the terminal with what feels right / wrong.</div>
+
+<div class="window">
+  <div class="titlebar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><span>Intentional</span></div>
+  <div class="frame">
+    <div class="sidebar">
+      <div class="brand">Intentional</div>
+      <div class="nav">
+        <a class="active">◉ Today</a><a>📓 Goals</a><a>⚖ Rules</a><a>◫ Accountability</a><a>⚙ Settings</a>
+      </div>
+      <div class="side-bottom" id="side-state">Free time · 16 min scroll left</div>
+    </div>
+    <div class="main">
+
+      <div class="prot-banner show" id="prot">
+        ⚠️ <b>Nothing is blocked right now.</b>&nbsp;Your 11 rules are switched off.
+        <button onclick="document.getElementById('prot').classList.remove('show')">Turn protection on</button>
+      </div>
+
+      <!-- NOW CARD -->
+      <div class="now">
+        <!-- IDLE -->
+        <div class="now-idle" id="st-idle">
+          <div class="label">Thursday morning</div>
+          <h1>What's the one thing you're finishing today?</h1>
+          <input class="task-input" id="task" placeholder="e.g. Send 10 outreach emails to recruiters" oninput="document.getElementById('go').disabled = !this.value.trim()">
+          <div class="chips">
+            <div class="chip" onclick="pick(this,'Get into active interview pipelines')">📓 Get into active interview pipelines</div>
+            <div class="chip" onclick="pick(this,'Ship Intentional v1 to 10 paying customers')">📓 Ship Intentional v1</div>
+            <div class="chip">+ something else</div>
+          </div>
+          <div class="start-row">
+            <button class="btn-start" id="go" disabled onclick="startSession()">Start focusing</button>
+            <div class="start-sub">TikTok, Instagram + 9 more blocked while you work · every 25 min earns 5 min of scroll</div>
+          </div>
+        </div>
+
+        <!-- FOCUSING -->
+        <div class="now-focus" id="st-focus">
+          <div class="label">Focusing on</div>
+          <div class="focus-top">
+            <div class="focus-goal" id="focus-goal">Send 10 outreach emails</div>
+            <div class="focus-status">on task</div>
+          </div>
+          <div class="timer" id="timer">00:00</div>
+          <div class="focus-meta">
+            <div>Focus <b>92%</b></div>
+            <div class="earn">Scroll earned <b id="earned">+0 min</b></div>
+            <div>Drifts <b>0</b></div>
+          </div>
+          <div class="bar"><i></i></div>
+          <div class="focus-actions">
+            <button class="btn-ghost">⏹ End session</button>
+            <div class="capture">
+              <input placeholder="Stray thought? Park it here ↵" onkeydown="if(event.key==='Enter'){this.value='';document.querySelector('.capture .ok').style.display='inline'}">
+              <span class="ok">✓ parked</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- EVENING -->
+        <div class="now-evening" id="st-evening">
+          <div class="label">Thursday, 8:40 pm</div>
+          <div class="eve-line">3h 12m focused today. You finished what you picked.</div>
+          <div class="eve-sub">Focus 71% · <b>12 min scroll earned</b> · worst stretch: 40 min on YouTube at 2 pm</div>
+          <div class="start-row">
+            <input class="task-input" style="flex:1" placeholder="Tomorrow's one thing? (optional — asks again in the morning)">
+          </div>
+        </div>
+      </div>
+
+      <!-- TIMELINE -->
+      <div class="tl">
+        <h3>Your day <span class="tl-now-label" id="tl-note">— fills in by itself as you use the Mac</span></h3>
+        <div class="tl-rows" id="tl-idle-rows">
+          <div class="tl-empty">Nothing yet — your day shows up here as it happens. No timers to start, no logging.</div>
+        </div>
+        <div class="tl-rows" id="tl-rows" style="display:none">
+          <div class="tl-row"><div class="tl-time">9 am</div><div class="tl-track"><div class="seg work session" style="left:4%;width:46%">Cursor · intentional-macos-app</div><div class="seg neutral" style="left:52%;width:13%">Gmail</div></div></div>
+          <div class="tl-row"><div class="tl-time">11 am</div><div class="tl-track"><div class="seg work session" style="left:0%;width:38%">Figma · landing page</div><div class="seg drift" style="left:40%;width:17%">YouTube</div><div class="seg work" style="left:59%;width:24%">Chrome · Stripe docs</div></div></div>
+          <div class="tl-row"><div class="tl-time">2 pm</div><div class="tl-track"><div class="seg drift" style="left:7%;width:30%">YouTube · 40 min</div><div class="seg neutral" style="left:39%;width:14%">Slack</div></div></div>
+          <div class="tl-row"><div class="tl-time">4 pm</div><div class="tl-track"><div class="seg work session" style="left:0%;width:64%">Cursor · backend deploy</div></div></div>
+        </div>
+        <div class="legend"><span><i style="background:#7fd49a"></i>On task</span><span><i style="background:#8b93a7"></i>Neutral</span><span><i style="background:#e08484"></i>Distraction</span><span style="margin-left:auto">▣ outlined = inside a session</span></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="proto-controls">
+  <span>Jump to state:</span>
+  <button class="pbtn active" id="pb-idle" onclick="setState('idle')">① Morning (idle)</button>
+  <button class="pbtn" id="pb-focus" onclick="setState('focus')">② Focusing (live)</button>
+  <button class="pbtn" id="pb-evening" onclick="setState('evening')">③ Evening (day done)</button>
+</div>
+
+<script>
+let tick = null, secs = 0;
+function pick(chip, text) {
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('sel'));
+  chip.classList.add('sel');
+  const t = document.getElementById('task');
+  t.value = text; document.getElementById('go').disabled = false;
+}
+function startSession() {
+  const v = document.getElementById('task').value.trim();
+  if (v) document.getElementById('focus-goal').textContent = v.length > 42 ? v.slice(0,42)+'…' : v;
+  setState('focus');
+}
+function setState(s) {
+  ['idle','focus','evening'].forEach(k => {
+    document.getElementById('st-'+k).style.display = (k===s) ? 'block' : 'none';
+    document.getElementById('pb-'+k).classList.toggle('active', k===s);
+  });
+  document.getElementById('prot').classList.toggle('show', s==='idle');
+  document.getElementById('tl-idle-rows').style.display = (s==='idle') ? 'flex' : 'none';
+  document.getElementById('tl-rows').style.display = (s==='idle') ? 'none' : 'flex';
+  document.getElementById('tl-note').textContent = (s==='idle') ? '— fills in by itself as you use the Mac' : '';
+  const side = document.getElementById('side-state');
+  if (s==='focus') {
+    side.textContent = 'Focusing · 11 rules enforcing';
+    secs = 0;
+    if (tick) clearInterval(tick);
+    tick = setInterval(() => {
+      secs++;
+      const m = String(Math.floor(secs/60)).padStart(2,'0'), x = String(secs%60).padStart(2,'0');
+      document.getElementById('timer').textContent = m + ':' + x;
+      document.getElementById('earned').textContent = '+' + Math.floor(secs/5) + ' min';   /* sped up 60x so you can see it move */
+    }, 1000);
+  } else {
+    if (tick) clearInterval(tick);
+    side.textContent = (s==='idle') ? 'Free time · 16 min scroll left' : 'Day complete · 12 min scroll banked';
+  }
+}
+</script>
+</body>
+</html>

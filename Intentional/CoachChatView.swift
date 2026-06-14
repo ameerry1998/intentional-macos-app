@@ -1,0 +1,250 @@
+import SwiftUI
+
+/// The conversational-coach "Plan it → chat" panel rendered in the pill's
+/// `.coachChat` mode. A scrollable thread (coach left, user right), a typing
+/// indicator while a reply is in flight, an inline "▶ Start: …" accent button
+/// when the coach has proposed a concrete focus, and a composer at the bottom.
+///
+/// Observes `CoachChatData` directly so its @Published mutations (new message,
+/// awaiting toggle, proposed focus) drive re-render. AppDelegate owns the
+/// network turns + accept/close chains via the data's callbacks.
+struct CoachChatView: View {
+    @ObservedObject var chat: CoachChatData
+
+    // Match the pill palette (kept in sync with DeepWorkTimerView).
+    private let bgColor = Color(red: 0.09, green: 0.09, blue: 0.11)
+    private let textPrimary = Color(red: 0.95, green: 0.95, blue: 0.95)
+    private let textSecondary = Color(red: 0.70, green: 0.70, blue: 0.70)
+    private let fieldBg = Color.white.opacity(0.07)
+    private let fieldBorder = Color.white.opacity(0.12)
+    private let coachBubbleBg = Color.white.opacity(0.06)
+    private let focusedStart = Color(red: 0.910, green: 0.455, blue: 0.380)  // #E87461 coral
+    private let focusedEnd = Color(red: 0.941, green: 0.690, blue: 0.376)    // #F0B060 gold
+    private let distractedColor = Color(red: 0.95, green: 0.25, blue: 0.25)
+
+    private var trimmedDraft: String {
+        chat.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+                .padding(.horizontal, 18)
+                .padding(.top, 16)
+                .padding(.bottom, 10)
+
+            thread
+
+            if let err = chat.errorText {
+                Text(err)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(distractedColor)
+                    .lineLimit(2)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 6)
+            }
+
+            if let proposed = chat.proposed {
+                proposedButton(proposed)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 10)
+            }
+
+            composer
+                .padding(.horizontal, 18)
+                .padding(.bottom, 16)
+        }
+        .frame(width: 460, height: 420, alignment: .top)
+        .background(bgColor)
+        .cornerRadius(18)
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(focusedStart.opacity(0.35), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.5), radius: 12, x: 0, y: 4)
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(LinearGradient(colors: [focusedStart, focusedEnd],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 7, height: 7)
+            Text("YOUR COACH")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(focusedStart)
+                .tracking(1.2)
+            Spacer()
+            Button(action: { chat.onClose() }) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(textSecondary)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Thread
+
+    private var thread: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(chat.messages.enumerated()), id: \.offset) { idx, turn in
+                        bubble(turn)
+                            .id(idx)
+                    }
+                    if chat.isAwaitingReply {
+                        typingIndicator
+                            .id("typing")
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: chat.messages.count) { _ in
+                scrollToBottom(proxy)
+            }
+            .onChange(of: chat.isAwaitingReply) { _ in
+                scrollToBottom(proxy)
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            if chat.isAwaitingReply {
+                proxy.scrollTo("typing", anchor: .bottom)
+            } else if !chat.messages.isEmpty {
+                proxy.scrollTo(chat.messages.count - 1, anchor: .bottom)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bubble(_ turn: BackendClient.CoachChatTurn) -> some View {
+        let isUser = turn.role == "user"
+        HStack {
+            if isUser { Spacer(minLength: 40) }
+            Text(turn.content)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(textPrimary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 8)
+                .background(
+                    isUser
+                    ? AnyView(LinearGradient(colors: [focusedStart, focusedEnd],
+                                             startPoint: .leading, endPoint: .trailing)
+                                .opacity(0.85))
+                    : AnyView(coachBubbleBg)
+                )
+                .cornerRadius(12)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(isUser ? Color.clear : fieldBorder, lineWidth: 1)
+                )
+            if !isUser { Spacer(minLength: 40) }
+        }
+    }
+
+    private var typingIndicator: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { _ in
+                Circle()
+                    .fill(textSecondary)
+                    .frame(width: 5, height: 5)
+            }
+            Spacer(minLength: 40)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: - Proposed focus
+
+    private func proposedButton(_ proposed: BackendClient.CoachProposedFocus) -> some View {
+        Button(action: { chat.onAcceptProposed(proposed) }) {
+            HStack(spacing: 8) {
+                Text(proposedLabel(proposed))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(colors: [focusedStart, focusedEnd],
+                               startPoint: .leading, endPoint: .trailing)
+            )
+            .cornerRadius(10)
+        }
+        .buttonStyle(.plain)
+        .disabled(chat.isAwaitingReply)
+        .opacity(chat.isAwaitingReply ? 0.5 : 1.0)
+    }
+
+    private func proposedLabel(_ p: BackendClient.CoachProposedFocus) -> String {
+        if p.targetMinutes > 0 {
+            let hours = Double(p.targetMinutes) / 60.0
+            let target: String
+            if p.targetMinutes % 60 == 0 {
+                target = "\(p.targetMinutes / 60)h"
+            } else {
+                target = String(format: "%.1fh", hours)
+            }
+            return "▶ Start: \(p.title) · target \(target)"
+        }
+        return "▶ Start: \(p.title)"
+    }
+
+    // MARK: - Composer
+
+    private var composer: some View {
+        HStack(spacing: 8) {
+            TextField("Reply to your coach…", text: $chat.draft)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(textPrimary)
+                .padding(10)
+                .background(fieldBg)
+                .cornerRadius(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(fieldBorder, lineWidth: 1))
+                .disabled(chat.isAwaitingReply)
+                .onSubmit(send)
+
+            Button(action: send) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(width: 36, height: 36)
+                    .background(
+                        LinearGradient(colors: [focusedStart, focusedEnd],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                            .opacity(canSend ? 1.0 : 0.35)
+                    )
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+        }
+    }
+
+    private var canSend: Bool {
+        !chat.isAwaitingReply && !trimmedDraft.isEmpty
+    }
+
+    private func send() {
+        guard canSend else { return }
+        let text = trimmedDraft
+        chat.draft = ""
+        chat.onSend(text)
+    }
+}

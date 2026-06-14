@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>v5 — the loop, as a machine</title>
+<style>
+  :root { --bg:#0a0c0a; --warm:#FF7A2E; --warm3:#FFB347; --t1:#f7f8f8; --t2:rgba(255,255,255,.62); --t3:rgba(255,255,255,.38); --b2:rgba(255,255,255,.12); --green:#5dbf7a; --red:#e05d5d; --font:"Nunito",-apple-system,sans-serif; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#000; color:var(--t1); font-family:var(--font); padding:28px 18px 60px; }
+  .wrap { max-width:880px; margin:0 auto; }
+  h1 { font-size:22px; margin-bottom:4px; } h1 em { color:var(--warm); font-style:normal; }
+  .lead { color:var(--t2); font-size:13.5px; margin-bottom:28px; }
+
+  .cycle { display:flex; flex-direction:column; gap:0; }
+  .node { background:#101310; border:1px solid var(--b2); border-radius:13px; padding:14px 18px; position:relative; }
+  .node .t { font-weight:800; font-size:14.5px; }
+  .node .t .surf { font-size:10.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:2px 8px; border-radius:99px; margin-left:8px; vertical-align:1px; }
+  .surf.pill { background:rgba(255,179,71,.15); color:var(--warm3); }
+  .surf.dash { background:rgba(139,147,167,.18); color:#aab2c5; }
+  .surf.overlay { background:rgba(224,93,93,.15); color:#ff9b9b; }
+  .node .d { color:var(--t2); font-size:12.5px; margin-top:3px; }
+  .node .trig { color:var(--t3); font-size:11.5px; margin-top:5px; }
+  .node .trig b { color:var(--t3); font-weight:700; }
+  .arrow { text-align:center; color:var(--warm); font-size:17px; padding:3px 0; }
+  .arrow small { color:var(--t3); font-size:11px; margin-left:8px; }
+
+  .inner { border-left:2px dashed rgba(255,122,46,.35); margin:6px 0 6px 30px; padding:8px 0 8px 22px; display:flex; flex-direction:column; gap:0; }
+  .inner .label { color:var(--warm); font-size:11px; letter-spacing:.07em; text-transform:uppercase; font-weight:700; margin-bottom:6px; }
+
+  .loopback { display:flex; align-items:center; gap:10px; margin:14px 0 34px; color:var(--warm3); font-size:13px; font-weight:700; }
+  .loopback .line { flex:1; border-top:2px dashed rgba(255,179,71,.4); }
+
+  h2 { font-size:16px; margin:8px 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th { text-align:left; color:var(--t3); font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; padding:7px 9px; }
+  td { padding:8px 9px; border-top:1px solid rgba(255,255,255,.06); vertical-align:top; color:var(--t2); }
+  td:first-child { color:var(--t1); font-weight:700; white-space:nowrap; }
+  .never { margin-top:14px; color:var(--t3); font-size:12.5px; }
+  .never b { color:#ff9b9b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>The loop — <em>as a machine</em></h1>
+<div class="lead">Event-driven, not screen-driven. The <b style="color:#FFB347">pill</b> narrates the loop (it's always on screen); the dashboard is the record you visit. Each cycle of the outer loop = one day. The flywheel: today's outcome computes tomorrow's suggestion — that circuit is what keeps weekly goals alive.</div>
+
+<div class="cycle">
+
+  <div class="node">
+    <div class="t">① MORNING PROMPT <span class="surf pill">pill</span></div>
+    <div class="d">"3 hours on Interview pipelines?" · [Start 25 min] · one suggestion, pre-computed from week pace</div>
+    <div class="trig"><b>Fires when:</b> first activity after 5am AND no contract set today. Once. Dismissible — re-offers once at next long idle, then goes quiet for the day.</div>
+  </div>
+
+  <div class="arrow">↓ <small>tap = today's CONTRACT is set (goal + hours)</small></div>
+
+  <div class="inner">
+    <div class="label">inner loop — repeats all day</div>
+    <div class="node">
+      <div class="t">② SESSION <span class="surf pill">pill</span></div>
+      <div class="d">Enforcement on · AI scores drift · minutes attribute to the contract meter</div>
+      <div class="trig"><b>Enters via:</b> morning tap, check-in button, heartbeat button, ramp/starter, or schedule. <b>Exits via:</b> user stop or planned end.</div>
+    </div>
+    <div class="arrow">↓ <small>every session end — the loop's engine</small></div>
+    <div class="node">
+      <div class="t">③ CHECK-IN <span class="surf pill">pill</span></div>
+      <div class="d">"1h 35m of 3h, it's only 1pm." → [another 25] [switch goal] [break — you earned 6 min]</div>
+      <div class="trig"><b>Fires when:</b> every session end, always. AI phrases it; numbers are computed. All three buttons are wins — each one re-enters ② or → ④ deliberately.</div>
+    </div>
+    <div class="arrow">↓ <small>break / no choice</small></div>
+    <div class="node">
+      <div class="t">④ FREE TIME <span class="surf pill">pill</span></div>
+      <div class="d">Allowance spends · balance ticks in pill · "Back to: pipelines" button always one tap away</div>
+      <div class="trig"><b>Watchers while here:</b> idle 60+ min &amp; contract unmet → HEARTBEAT (max 3/day) · allowance hits 0 on a limited site → WALL+RAMP · rapid switching/idle-scroll → STUCK chip. Each watcher's button starts a session → back to ②.</div>
+    </div>
+  </div>
+
+  <div class="arrow">↓ <small>after 8pm, or last session of the day ends</small></div>
+
+  <div class="node">
+    <div class="t">⑤ EVENING SETTLE <span class="surf pill">pill</span> <span class="surf dash">today tab</span></div>
+    <div class="d">"2h 40m on pipelines — week's back on track." · timeline filled · scroll banked · optional tomorrow seed</div>
+    <div class="trig"><b>Fires when:</b> first idle moment after 8pm, once. The contract closes — met or not, stated plainly.</div>
+  </div>
+
+  <div class="loopback"><div class="line"></div> ⑤ updates week pace → computes tomorrow's ① — the circuit that cures goal amnesia <div class="line"></div></div>
+
+</div>
+
+<h2>Every proactive moment, capped</h2>
+<table>
+  <tr><th>Event</th><th>Trigger condition</th><th>Surface</th><th>Max</th></tr>
+  <tr><td>Morning prompt</td><td>First activity after 5am, no contract today</td><td>Pill</td><td>1+1 re-offer</td></tr>
+  <tr><td>Check-in</td><td>Session ends</td><td>Pill</td><td>every time (it's earned)</td></tr>
+  <tr><td>Heartbeat</td><td>Idle 60m + contract unmet + not in session</td><td>Pill</td><td>3/day, snooze 1h</td></tr>
+  <tr><td>Zero wall + ramp</td><td>Allowance 0 + opens limited site</td><td>Overlay</td><td>per attempt (it's a block)</td></tr>
+  <tr><td>Stuck chip</td><td>15 min of rapid app-switching / idle scroll, no session</td><td>Pill (quiet chip)</td><td>2/day</td></tr>
+  <tr><td>Evening settle</td><td>First idle after 8pm</td><td>Pill + Today</td><td>1/day</td></tr>
+</table>
+
+<div class="never"><b>Never:</b> nothing proactive during a session (except drift handling that already exists) · nothing after the evening settle · nothing before 5am · every prompt has a one-tap dismiss · two alarms never stack — priority order: wall &gt; stuck &gt; heartbeat, only one visible at a time.</div>
+
+</div>
+</body>
+</html>

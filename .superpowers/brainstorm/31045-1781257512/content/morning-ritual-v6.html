@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>v6 — the morning ritual (daily replay → the ask)</title>
+<style>
+  :root { --bg:#0a0c0a; --warm:#FF7A2E; --warm3:#FFB347; --grad:linear-gradient(160deg,#FF4D5E 0%,#FF7A2E 55%,#FFB347 100%); --t1:#f7f8f8; --t2:rgba(255,255,255,.62); --t3:rgba(255,255,255,.38); --b2:rgba(255,255,255,.12); --green:#5dbf7a; --font:"Nunito",-apple-system,sans-serif; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#000; color:var(--t1); font-family:var(--font); min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:26px 16px; }
+  .note { color:var(--t3); font-size:13px; max-width:640px; text-align:center; margin-bottom:26px; }
+  .note b { color:var(--warm); }
+
+  /* the pill, expanded to ritual carousel (sibling of the celebration carousel, 460px) */
+  .carousel { width:460px; background:#101310; border:1px solid var(--b2); border-radius:22px; padding:34px 30px 22px; box-shadow:0 30px 90px rgba(0,0,0,.7); position:relative; overflow:hidden; }
+  .carousel::before { content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--grad); }
+  .card { display:none; text-align:center; min-height:240px; flex-direction:column; justify-content:center; align-items:center; cursor:pointer; }
+  .card.on { display:flex; }
+  .kick { font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--t3); font-weight:700; margin-bottom:14px; }
+  .big { font-size:38px; font-weight:800; line-height:1.1; margin-bottom:10px; }
+  .big em { color:var(--warm3); font-style:normal; }
+  .sub { color:var(--t2); font-size:14.5px; }
+  .strip { display:flex; gap:3px; margin-top:18px; height:14px; width:300px; border-radius:5px; overflow:hidden; }
+  .strip i { display:block; height:100%; }
+  .meter { width:300px; height:8px; background:rgba(255,255,255,.08); border-radius:99px; margin-top:18px; overflow:hidden; }
+  .meter i { display:block; height:100%; width:47%; background:var(--grad); }
+  .btn { background:var(--grad); border:none; color:#1a1110; font-weight:800; font-size:15px; padding:13px 28px; border-radius:99px; cursor:pointer; font-family:var(--font); margin-top:22px; }
+  .else { margin-top:12px; color:var(--t3); font-size:13px; cursor:pointer; }
+  .hrs-cycle { color:var(--warm3); border-bottom:2px dashed rgba(255,179,71,.5); cursor:pointer; }
+  .dots { display:flex; gap:6px; justify-content:center; margin-top:20px; }
+  .dots i { width:6px; height:6px; border-radius:50%; background:rgba(255,255,255,.18); }
+  .dots i.on { background:var(--warm); }
+  .skip { position:absolute; top:14px; right:18px; color:var(--t3); font-size:12px; cursor:pointer; }
+  .tap { color:var(--t3); font-size:11px; margin-top:16px; }
+</style>
+</head>
+<body>
+
+<div class="note">The morning node, final shape: <b>replay → ask</b>. The pill expands into this carousel on first activity (same widget as the session-end celebration — pattern already exists). Three cards, ~4 seconds each, tap to advance, always skippable. Day 1 with no history jumps straight to the ask. <b>Click the cards to walk it.</b></div>
+
+<div class="carousel">
+  <div class="skip" onclick="go(3)">skip to today →</div>
+
+  <!-- card 1: yesterday -->
+  <div class="card on" id="c0" onclick="go(1)">
+    <div class="kick">Yesterday</div>
+    <div class="big">2h 40m <em>focused</em></div>
+    <div class="sub">Your second-best Thursday this month.</div>
+    <div class="strip">
+      <i style="background:#7fd49a;flex:30"></i><i style="background:#8b93a7;flex:8"></i><i style="background:#7fd49a;flex:24"></i><i style="background:#e08484;flex:12"></i><i style="background:#8b93a7;flex:6"></i><i style="background:#7fd49a;flex:34"></i>
+    </div>
+    <div class="tap">tap</div>
+  </div>
+
+  <!-- card 2: the week -->
+  <div class="card" id="c1" onclick="go(2)">
+    <div class="kick">This week — Interview pipelines</div>
+    <div class="big">4h 40m <em>of 10</em></div>
+    <div class="sub">Yesterday moved it. Three days left.</div>
+    <div class="meter"><i></i></div>
+    <div class="tap">tap</div>
+  </div>
+
+  <!-- card 3: streak -->
+  <div class="card" id="c2" onclick="go(3)">
+    <div class="kick">Streak</div>
+    <div class="big">3 mornings <em>in a row</em></div>
+    <div class="sub">Showing up is the whole game.</div>
+    <div class="tap">tap</div>
+  </div>
+
+  <!-- card 4: the ask (v4's one-decision screen) -->
+  <div class="card" id="c3">
+    <div class="kick">Today</div>
+    <div class="big" style="font-size:28px"><span class="hrs-cycle" onclick="event.stopPropagation();cyc(this)">3 hours</span> on pipelines?</div>
+    <div class="sub">Keeps the week on track.</div>
+    <button class="btn">Start the first 25 minutes</button>
+    <div class="else">something else</div>
+  </div>
+
+  <div class="dots"><i class="on" id="d0"></i><i id="d1"></i><i id="d2"></i><i id="d3"></i></div>
+</div>
+
+<script>
+let cur=0;
+function go(n){
+  document.getElementById('c'+cur).classList.remove('on');
+  document.getElementById('d'+cur).classList.remove('on');
+  cur=n;
+  document.getElementById('c'+cur).classList.add('on');
+  document.getElementById('d'+cur).classList.add('on');
+}
+const o=['3 hours','1 hour','2 hours','4 hours']; let oi=0;
+function cyc(el){ oi=(oi+1)%o.length; el.textContent=o[oi]; }
+</script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<h2>The day loop — six moments, storyboarded</h2>
+<p class="subtitle">Each panel = what the product does at that moment. The pill narrates the day; the Today tab is the record. Reply in the terminal about which moments feel right/wrong.</p>
+
+<style>
+  .panel { background:#101310; border:1px solid rgba(255,255,255,.1); border-radius:14px; padding:18px 20px; margin-bottom:18px; }
+  .panel .when { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#FF7A2E; font-weight:700; margin-bottom:4px; }
+  .panel h3 { margin:0 0 10px; font-size:16px; }
+  .mock { background:#0a0c0a; border:1px solid rgba(255,255,255,.12); border-radius:10px; padding:14px 16px; font-size:13px; margin:10px 0; }
+  .mock .q { font-size:15px; font-weight:800; margin-bottom:8px; }
+  .sug { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+  .sug div { border:1px solid rgba(255,179,71,.4); color:#FFB347; border-radius:9px; padding:7px 11px; font-size:12px; cursor:default; }
+  .sug div span { display:block; color:rgba(255,255,255,.45); font-size:10.5px; margin-top:2px; }
+  .pillmock { background:#15181f; border:1px solid rgba(255,255,255,.18); border-radius:99px; padding:9px 16px; display:inline-flex; gap:12px; align-items:center; font-size:12.5px; box-shadow:0 6px 18px rgba(0,0,0,.5); }
+  .pillmock b { color:#FFB347; }
+  .pillmock .red { color:#e05d5d; }
+  .pillmock .green { color:#5dbf7a; }
+  .btn { background:linear-gradient(160deg,#FF4D5E,#FF7A2E,#FFB347); color:#1a1110; font-weight:800; border-radius:99px; padding:7px 14px; font-size:12px; display:inline-block; }
+  .ghost { border:1px solid rgba(255,255,255,.25); color:rgba(255,255,255,.7); border-radius:99px; padding:7px 14px; font-size:12px; display:inline-block; }
+  .why { color:rgba(255,255,255,.5); font-size:12.5px; margin-top:8px; }
+  .why b { color:rgba(255,255,255,.75); }
+  .target-bar { background:#161916; border:1px solid rgba(255,122,46,.45); border-radius:10px; padding:10px 14px; display:flex; align-items:center; gap:12px; font-size:13px; }
+  .target-bar .meter { flex:1; height:5px; background:rgba(255,255,255,.07); border-radius:99px; overflow:hidden; }
+  .target-bar .meter i { display:block; height:100%; width:35%; background:linear-gradient(90deg,#FF7A2E,#FFB347); }
+</style>
+
+<div class="panel">
+  <div class="when">8:50 AM — first laptop open</div>
+  <h3>① The morning plan: never ask an ADHD brain a blank question</h3>
+  <div class="mock">
+    <div class="q">Pick today's target</div>
+    <div style="color:rgba(255,255,255,.55);font-size:12px;margin-bottom:6px">Your week so far: <b style="color:#e0a444">Interview pipelines 2h / 10h — behind</b> · Ship v1: 6h / 8h — on pace</div>
+    <div class="sug">
+      <div>📓 Send 10 recruiter emails <span>from "Interview pipelines" — most behind</span></div>
+      <div>↩️ Finish landing-page hero <span>yesterday's target, unfinished</span></div>
+      <div>📥 Reply to Stripe email <span>parked Tuesday from the pill</span></div>
+    </div>
+    <div style="margin-top:10px"><span class="btn">Start 25 min now</span> &nbsp;<span class="ghost">Schedule for later</span> &nbsp;<span class="ghost" style="opacity:.6">Lay out my day →</span></div>
+  </div>
+  <div class="why"><b>Why:</b> suggestions come from data we already have (weekly-goal pace, yesterday's unfinished target, parked thoughts) — deterministic, no AI needed for v1. One tap accepts. The blank input exists but is never the default. "Lay out my day" is the optional power-path that drops 2–3 session blocks on the calendar; the loop never requires a calendar.</div>
+</div>
+
+<div class="panel">
+  <div class="when">9:00 AM – ALL DAY</div>
+  <h3>② The target lives above the calendar, counting toward done</h3>
+  <div class="target-bar">🎯 <b>Send 10 recruiter emails</b><div class="meter"><i></i></div><span>52m toward it · check off when done ✓</span></div>
+  <div class="why"><b>Why:</b> session minutes attributed to the target fill the meter automatically. Checking it off is a real win moment (confetti, earned scroll bonus?) and asks one question: "another target, or coast?"</div>
+</div>
+
+<div class="panel">
+  <div class="when">10:15 AM — drifted to Instagram, allowance draining</div>
+  <h3>③ The drain is visible and the off-ramp is named</h3>
+  <div class="pillmock">📷 Instagram · <b>9 min left today</b> · <span class="btn" style="font-size:11px;padding:5px 11px">Back to: recruiter emails</span></div>
+  <div class="why"><b>Why:</b> no shame, no lecture — a ticking number and a one-tap exit that names <i>their own</i> chosen target, not a generic "get back to work". This is mostly built (allowance + pill); the change is the named off-ramp button.</div>
+</div>
+
+<div class="panel">
+  <div class="when">11:00 AM — allowance hits zero, still scrolling</div>
+  <h3>④ The wall offers a ramp, not just a wall</h3>
+  <div class="mock" style="text-align:center">
+    <div class="q">Instagram's done for today</div>
+    <div style="color:rgba(255,255,255,.55);font-size:12px;margin-bottom:10px">You've used your 15 free minutes. Focus earns more — or take a real break.</div>
+    <span class="btn">Earn it back: 10-min starter</span> &nbsp;<span class="ghost">5-min breather (screen off)</span>
+  </div>
+  <div class="why"><b>Why:</b> the existing zero-wall says "go focus" — useless to someone who <i>can't</i>. The ramp is a tiny, low-stakes session ("anything counts, 10 minutes") which is the clinically-real way ADHD brains start: shrink the step.</div>
+</div>
+
+<div class="panel">
+  <div class="when">2:00 PM — the stuck state: anxious, can't start, doesn't know what to do</div>
+  <h3>⑤ "Stuck?" — a 30-second ramp, one choice at a time</h3>
+  <div style="margin-bottom:8px"><span class="pillmock">😵‍💫 <b>Stuck?</b> · appears quietly when the pattern shows (no session + fast app-switching / idle scroll)</span></div>
+  <div class="mock">
+    <div class="q">Happens to everyone. Smallest possible step on the emails?</div>
+    <div class="sug">
+      <div>Just open the recruiter spreadsheet <span>10-min starter · nudges off</span></div>
+      <div>Clear the desk first <span>close-the-noise sweep + 10 min</span></div>
+      <div>Not now — real break <span>10-min timer, guilt-free</span></div>
+    </div>
+  </div>
+  <div class="why"><b>Why:</b> this is the moment every blocker app abandons the user. Rules: name the state, offer THREE options max, every option is tiny, one of them is a guilt-free break (agency — the app is a coach, not a cop). Finishing a starter offers "keep going? +15" — momentum does the rest.</div>
+</div>
+
+<div class="panel">
+  <div class="when">8:30 PM — closing the laptop</div>
+  <h3>⑥ The evening mirror</h3>
+  <div class="mock">
+    <div class="q">3h 12m focused. Target: done ✓</div>
+    <div style="color:rgba(255,255,255,.55);font-size:12px">Timeline filled in below · worst stretch 40 min YouTube at 2pm · 12 min scroll banked for tomorrow · "Tomorrow's target?" (optional)</div>
+  </div>
+  <div class="why"><b>Why:</b> the day is visible, honest, and closed. Later (v1.1) this is exactly what the partner email summarizes — same data, same moment.</div>
+</div>
+
+<div class="options" style="margin-top:24px">
+  <div class="option" data-choice="proactive-stuck" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content"><h3>"Stuck?" appears proactively</h3><p>The pill offers the ramp when the distress pattern shows (quiet chip, never a modal)</p></div>
+  </div>
+  <div class="option" data-choice="manual-stuck" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content"><h3>"Stuck?" is manual only</h3><p>Always-present button in the pill — the user reaches for it, the app never diagnoses</p></div>
+  </div>
+</div>
