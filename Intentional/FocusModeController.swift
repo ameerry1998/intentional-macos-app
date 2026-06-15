@@ -252,7 +252,42 @@ final class FocusModeController {
         )
         state = .focus
         currentPeriod = period
+        // Planless-gate stamp: any session start (manual, coach, schedule, puck)
+        // funnels through .off → .focus here. Record today's local date so the
+        // planless gate never fires once the user has declared *anything* today.
+        FocusModeController.stampPlannedToday()
         notify(old: old, new: state, period: period)
+    }
+
+    // MARK: - Planless-gate "have I planned today?" stamp
+
+    /// Local yyyy-MM-dd of the last day a session/daily-focus/intention session
+    /// was started. Read by FocusMonitor's planless gate.
+    static let lastPlannedLocalDateKey = "lastPlannedLocalDate"
+
+    /// Local-date formatter (yyyy-MM-dd), stable across calls.
+    private static let plannedDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone.current
+        return f
+    }()
+
+    /// Today's local date string (yyyy-MM-dd).
+    static func todayLocalDateString() -> String {
+        plannedDateFormatter.string(from: Date())
+    }
+
+    /// Stamp today as "planned" — called on every .off → .focus transition.
+    static func stampPlannedToday() {
+        UserDefaults.standard.set(todayLocalDateString(), forKey: lastPlannedLocalDateKey)
+    }
+
+    /// True if a session was started today (local date). Drives the planless gate.
+    static func hasPlannedToday() -> Bool {
+        let stamp = UserDefaults.standard.string(forKey: lastPlannedLocalDateKey)
+        return stamp == todayLocalDateString()
     }
 
     /// Transition to .bedtime. Same idempotency as activate().
