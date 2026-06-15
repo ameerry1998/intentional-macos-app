@@ -773,6 +773,12 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                 handleCancelPendingStrictnessChange(id: id)
             }
 
+        case "PLAN_MY_DAY":
+            // Today tab → open the coach planning chat (pill conversation), seeded empty.
+            Task { @MainActor [weak self] in
+                self?.appDelegate?.openCoachChat(seed: "", decisionId: nil)
+            }
+
         case "OPEN_INTENTION_STRICTNESS_UNLOCK_SHEET":
             if let body = message.body as? [String: Any],
                let idStr = body["id"] as? String, let id = UUID(uuidString: idStr),

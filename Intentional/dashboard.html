@@ -5043,6 +5043,7 @@ body.theme-effects-warm::after {
         </div>
       </div>
       <div class="focus-calendar-header-right" id="calendar-add-buttons">
+        <button class="btn-small" onclick="onPlanMyDay()" style="background:var(--accent-primary);color:#fff;border-color:var(--accent-primary);">&#x2726; Plan my day</button>
         <button class="btn-small" onclick="addFocusBlock('focusHours')" style="background:rgba(var(--accent-primary-rgb),0.1);color:var(--accent-primary);">+ Focus time</button>
         <button class="btn-small btn-small-free" onclick="addFocusBlock('freeTime')">+ Free Time</button>
         <button onclick="navigateToScheduleSettings()" title="Schedule settings" style="background:none;border:none;color:rgba(255,255,255,0.4);font-size:16px;cursor:pointer;padding:2px 6px;margin-left:2px;">&#x2026;</button>
@@ -12542,8 +12543,16 @@ function renderEmptyState() {
   grid.appendChild(empty);
 }
 
+// "Plan my day" — open the coach planning chat (the pill conversation),
+// seeded empty, so the coach helps the user plan. Always-available affordance
+// on the Today tab (Schedule header) plus the empty-schedule CTA.
+function onPlanMyDay() {
+  sendMessage({ type: 'PLAN_MY_DAY' });
+}
+
+// Empty-schedule CTA also routes to the coach chat (was navigateTo('plan')).
 function onPlanYourDay() {
-  navigateTo('plan');
+  onPlanMyDay();
 }
 
 // ---- Block Resize ----
