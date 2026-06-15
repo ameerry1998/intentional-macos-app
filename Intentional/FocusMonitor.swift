@@ -639,6 +639,26 @@ class FocusMonitor {
     // user is active again.
     /// Repeating timer driving the idle check + warm re-entry presentation.
     private var idleEndTimer: Timer?
+
+    // MARK: - Planless gate (1h active, no plan declared all day → forced choice)
+    /// Accumulated active (idle<60s) seconds while planless. Reset to 0 whenever
+    /// the user is NOT planless (in a session, scheduled block, or planned today).
+    private var planlessActiveSeconds: Int = 0
+    /// yyyy-MM-dd the gate last fired — so it fires at most ~once/day (cleared by a break).
+    private var planlessGateShownToday: String?
+    /// While set & in the future, the planless counter pauses (user is on a break).
+    private var planlessSnoozeUntil: Date?
+    /// 60s timer that evaluates the planless escalation.
+    private var planlessCheckTimer: Timer?
+    /// Strong ref so the overlay controller isn't deallocated while shown.
+    private var planlessGateOverlay: PlanlessGateOverlayController?
+    /// Threshold in seconds before the gate fires. Default 1h; override for live
+    /// testing via UserDefaults key `planlessGateTestSeconds` (Int, seconds).
+    private var planlessThresholdSeconds: Int {
+        let override = UserDefaults.standard.integer(forKey: "planlessGateTestSeconds")
+        return override > 0 ? override : 3600
+    }
+    private static let planlessCheckInterval: TimeInterval = 60.0
     /// When the idle timer last ticked — recency guard so the first post-wake
     /// tick doesn't double-fire alongside handleSystemWake().
     private var lastIdleTickAt: Date?
@@ -880,6 +900,7 @@ class FocusMonitor {
         // monitor runs — it no-ops unless a floored session is live (end path)
         // or a warm re-entry stash is pending (card path).
         startIdleEndTimer()
+        startPlanlessCheckTimer()
 
         appDelegate?.postLog("👁️ FocusMonitor started — watching frontmost app")
     }
@@ -896,6 +917,9 @@ class FocusMonitor {
         allowanceMeterTimer = nil
         idleEndTimer?.invalidate()
         idleEndTimer = nil
+        planlessCheckTimer?.invalidate()
+        planlessCheckTimer = nil
+        planlessGateOverlay?.dismiss()
         nudgeController?.dismiss()
         overlayController?.dismiss()
         redShiftController?.dismiss()
@@ -3146,6 +3170,91 @@ class FocusMonitor {
             .combinedSessionState,
             eventType: CGEventType(rawValue: ~0)!
         )
+    }
+
+    // MARK: - Planless gate
+
+    private func startPlanlessCheckTimer() {
+        planlessCheckTimer?.invalidate()
+        let t = Timer(timeInterval: Self.planlessCheckInterval, repeats: true) { [weak self] _ in
+            self?.checkPlanlessEscalation()
+        }
+        t.tolerance = 5
+        RunLoop.main.add(t, forMode: .common)
+        planlessCheckTimer = t
+    }
+
+    /// Local hour in [8, 21) — don't gate late night / early morning.
+    private func planlessHoursOK() -> Bool {
+        let hour = Calendar.current.component(.hour, from: Date())
+        return hour >= 8 && hour < 21
+    }
+
+    private func planlessTodayStr() -> String {
+        FocusModeController.todayLocalDateString()
+    }
+
+    /// Evaluated every 60s. Accumulates active-while-planless time; at the
+    /// threshold (default 1h) shows the non-skippable forced-choice gate.
+    private func checkPlanlessEscalation() {
+        // In a live session → planned, reset.
+        guard appDelegate?.focusModeController?.isOn != true else {
+            planlessActiveSeconds = 0
+            return
+        }
+        // Inside a scheduled block → not planless, reset.
+        guard scheduleManager?.currentBlock == nil else {
+            planlessActiveSeconds = 0
+            return
+        }
+        // Never during bedtime.
+        guard appDelegate?.focusModeController?.state != .bedtime else { return }
+        // Sane window only.
+        guard planlessHoursOK() else { return }
+        // Already declared something today → never gate.
+        guard !FocusModeController.hasPlannedToday() else {
+            planlessActiveSeconds = 0
+            return
+        }
+        // On a break → pause counting (don't reset; resume after break).
+        if let snooze = planlessSnoozeUntil, Date() < snooze { return }
+        // Idle/away → don't accumulate.
+        guard systemIdleSeconds() < 60 else { return }
+
+        planlessActiveSeconds += Int(Self.planlessCheckInterval)
+
+        if planlessActiveSeconds >= planlessThresholdSeconds,
+           planlessGateShownToday != planlessTodayStr() {
+            planlessGateShownToday = planlessTodayStr()
+            showPlanlessGate()
+        }
+    }
+
+    private func showPlanlessGate() {
+        // Guard against stacking: if one is already up, do nothing.
+        if planlessGateOverlay?.isShowing == true { return }
+
+        let overlay = PlanlessGateOverlayController(appDelegate: appDelegate)
+        overlay.onPlanMyDay = { [weak self] in
+            overlay.dismiss()
+            self?.planlessGateOverlay = nil
+            self?.planlessActiveSeconds = 0
+            Task { @MainActor [weak self] in
+                self?.appDelegate?.openCoachChat(seed: "", decisionId: nil)
+            }
+        }
+        overlay.onTakeRealBreak = { [weak self] in
+            overlay.dismiss()
+            self?.planlessGateOverlay = nil
+            self?.planlessActiveSeconds = 0
+            self?.planlessSnoozeUntil = Date().addingTimeInterval(30 * 60)
+            // Allow the gate to fire again after the break window elapses.
+            self?.planlessGateShownToday = nil
+            self?.appDelegate?.postLog("⏸ Planless gate: real break 30m, will re-ask")
+        }
+        planlessGateOverlay = overlay
+        overlay.show()
+        appDelegate?.postLog("🚧 Planless gate shown — 1h active, no plan today")
     }
 
     private func idleEndTick() {
