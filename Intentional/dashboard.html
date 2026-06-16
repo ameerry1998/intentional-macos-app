@@ -428,6 +428,32 @@ body.theme-effects-warm::after {
 .blocks-empty-card { padding: 18px; border: 1px dashed rgba(255,255,255,0.12); border-radius: 10px; font-size: 13px; color: var(--text-tertiary); text-align: center; margin: 12px 28px; }
 .blocks-empty-card .link { color: var(--accent-primary); cursor: pointer; }
 
+/* Opal-style Blocks page (June 2026): Now card + countdown, quick actions, templates */
+.blocks-now { background: linear-gradient(135deg, rgba(var(--accent-primary-rgb),0.16), rgba(var(--accent-primary-rgb),0.06)); border: 1px solid rgba(var(--accent-primary-rgb),0.32); border-radius: 14px; padding: 16px 18px; margin-top: 14px; }
+.blocks-now-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.blocks-now-head .bn-now-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-primary); }
+.blocks-now-head .bn-now-pill { margin-left: auto; font-size: 10.5px; font-weight: 600; padding: 3px 9px; border-radius: 10px; background: rgba(var(--accent-primary-rgb),0.18); color: var(--accent-primary); }
+.bn-now-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 0.5px solid rgba(255,255,255,0.08); }
+.bn-now-row:first-of-type { border-top: none; }
+.bn-now-target { font-size: 13.5px; font-weight: 600; color: var(--text-primary); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bn-now-treat { font-size: 10.5px; padding: 2px 8px; border-radius: 9px; background: rgba(255,255,255,0.07); color: var(--text-secondary); flex-shrink: 0; }
+.bn-now-remaining { font-size: 13px; font-weight: 700; color: var(--accent-primary); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.bn-now-remaining.always { color: var(--text-tertiary); font-weight: 500; }
+
+.blocks-quick-row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.blocks-quick-btn { flex: 1 1 30%; min-width: 130px; display: flex; align-items: center; justify-content: center; gap: 7px; background: rgba(255,255,255,0.05); border: 0.5px solid rgba(255,255,255,0.13); color: var(--text-primary); padding: 12px 10px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.12s; }
+.blocks-quick-btn:hover { background: rgba(var(--accent-primary-rgb),0.14); border-color: rgba(var(--accent-primary-rgb),0.5); }
+.blocks-quick-btn .bq-ico { font-size: 14px; }
+
+.blocks-templates { display: flex; gap: 10px; flex-wrap: wrap; }
+.blocks-tpl-card { flex: 1 1 44%; min-width: 200px; background: rgba(255,255,255,0.035); border: 0.5px solid rgba(255,255,255,0.10); border-radius: 11px; padding: 13px 14px; display: flex; align-items: center; gap: 12px; }
+.blocks-tpl-emoji { font-size: 20px; flex-shrink: 0; }
+.blocks-tpl-body { flex: 1; min-width: 0; }
+.blocks-tpl-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.blocks-tpl-when { font-size: 11.5px; color: var(--text-tertiary); margin-top: 2px; }
+.blocks-tpl-add { flex-shrink: 0; background: rgba(var(--accent-primary-rgb),0.14); border: 0.5px solid rgba(var(--accent-primary-rgb),0.32); color: var(--accent-primary); font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer; transition: all 0.12s; }
+.blocks-tpl-add:hover { background: var(--accent-primary); color: #fff; border-color: var(--accent-primary); }
+
 /* May 2026 prototype port — Today weekly-goal cards strip */
 .wg-section-header {
   display: flex;
@@ -4966,7 +4992,7 @@ body.theme-effects-warm::after {
   <!-- Rules Consolidation R3 (2026-06-10): unified Blocked / Limited / Allowed
        rules + shared allowance. Replaces the Today "Blocks" sub-tab (R6). -->
   <div class="sidebar-item" data-page="rules" onclick="navigateTo('rules')">
-    <span class="sidebar-item-icon">⚖</span> Rules
+    <span class="sidebar-item-icon">⚖</span> Blocks
   </div>
   <!-- Focus Modes tab removed 2026-05-14 — replaced by full-page Weekly Goal editor reachable from Today/Plan cards -->
   <div class="sidebar-item" data-page="lock" onclick="navigateTo('lock')">
@@ -5163,13 +5189,31 @@ body.theme-effects-warm::after {
        ✅ Allowed) + the shared allowance card. Data layer: RuleStore (R2).
        Enforcement unification lands in R4; the earn/spend engine in R5. -->
   <div class="page" id="page-rules">
-    <div class="section-title" style="margin-bottom:6px;">Rules</div>
-    <div class="rules-sub">What's blocked, limited, and always fine — synced to your iPhone.</div>
+    <div class="section-title" style="margin-bottom:6px;">Blocks</div>
+    <div class="rules-sub">Block, limit, and schedule — synced to your iPhone.</div>
+
+    <!-- "Now" card: rules that are actively blocking/limiting at this instant,
+         each with a live countdown to its end (expires_at or schedule-window
+         end). Rendered + ticked by renderActiveBlocksCard() every 1s. Hidden
+         when nothing is active. -->
+    <div id="blocks-now-card" style="display:none;"></div>
+
+    <!-- Quick actions (Opal's "More Ideas"): Block now / Create schedule /
+         Set time limit. -->
+    <div class="blocks-quick-row">
+      <button class="blocks-quick-btn" onclick="openBlockNowModal()"><span class="bq-ico">▶</span> Block now</button>
+      <button class="blocks-quick-btn" onclick="openScheduleFromQuick()"><span class="bq-ico">🗓</span> Create schedule</button>
+      <button class="blocks-quick-btn" onclick="openLimitFromQuick()"><span class="bq-ico">⏳</span> Set time limit</button>
+    </div>
+
+    <!-- Starter templates: prefill the schedule editor with a known window. -->
+    <div class="rules-section-h" style="margin-top:18px;"><span>Templates</span></div>
+    <div class="blocks-templates" id="blocks-templates"></div>
 
     <!-- Allowance summary + (✎) config editor. Raising base / raising cap /
          lowering rate = LOOSENING → partner-gated under Strict Mode (see
          isLooseningAction in the JS below). Tightening is always free. -->
-    <div class="settings-card" id="rules-allowance-card">
+    <div class="settings-card" id="rules-allowance-card" style="margin-top:18px;">
       <div class="rules-allowance-head">
         <div style="flex:1; min-width:0;">
           <div class="setting-label" style="font-size:14.5px;" id="rules-allowance-headline">⏳ Allowance</div>
@@ -5196,11 +5240,11 @@ body.theme-effects-warm::after {
       <button class="rules-add-btn" id="rules-add-btn" onclick="openRuleModal()">+ Add rule</button>
     </div>
 
-    <div class="rules-section-h"><span>🚫 Blocked</span><span class="count" id="rules-count-blocked"></span></div>
+    <div class="rules-section-h"><span>🚫 Always blocked</span><span class="count" id="rules-count-blocked"></span></div>
     <div id="rules-list-blocked"></div>
-    <div class="rules-section-h"><span>⏳ Limited</span><span class="count" id="rules-count-limited"></span></div>
+    <div class="rules-section-h"><span>⏳ Time-limited</span><span class="count" id="rules-count-limited"></span></div>
     <div id="rules-list-limited"></div>
-    <div class="rules-section-h"><span>✅ Allowed</span><span class="count" id="rules-count-allowed"></span></div>
+    <div class="rules-section-h"><span>✅ Always allowed</span><span class="count" id="rules-count-allowed"></span></div>
     <div id="rules-list-allowed"></div>
   </div>
 
@@ -6590,6 +6634,8 @@ function navigateTo(pageId) {
   }
   document.querySelectorAll('.page').forEach(function(p) { p.classList.remove('active'); });
   document.querySelectorAll('.sidebar-item').forEach(function(s) { s.classList.remove('active'); });
+  // Stop the Blocks "Now" countdown ticker when leaving the Blocks page.
+  if (pageId !== 'rules' && typeof _stopBlocksNowTicker === 'function') _stopBlocksNowTicker();
   var page = document.getElementById('page-' + pageId);
   if (page) page.classList.add('active');
   // FIX-8: When opening the goal editor (a sub-page with no sidebar item of its own),
@@ -9155,6 +9201,8 @@ function loadRulesPage() {
     sendMessage({ type: 'GET_INSTALLED_APPS' });
   }
   renderRulesPage();
+  renderBlocksTemplates();
+  _startBlocksNowTicker();
 }
 window.loadRulesPage = loadRulesPage;
 
@@ -9180,6 +9228,15 @@ window._rulesList = function (items) {
 window._ruleCreated = function (res) {
   if (!res || res.success === false) {
     var reason = (res && res.reason) || 'unknown error';
+    // Block-now closes its own modal before the response lands; route its
+    // errors to a toast instead of the (absent) rule-modal error slot.
+    if (window._blockNowToastPending) {
+      window._blockNowToastPending = false;
+      if (typeof showToast === 'function') {
+        showToast(reason === 'duplicate' ? 'Already blocked.' : 'Couldn’t block — ' + reason, 'error');
+      }
+      return;
+    }
     _showRuleModalError(reason === 'duplicate'
       ? 'You already have a rule for this target.'
       : 'Couldn’t save — ' + reason);
@@ -9187,6 +9244,14 @@ window._ruleCreated = function (res) {
     return;
   }
   window._rulesCache.push(res);
+  // Block-now already toasted "Blocked X for Y" optimistically — don't
+  // double-toast "Rule added".
+  if (window._blockNowToastPending) {
+    window._blockNowToastPending = false;
+    renderRulesPage();
+    if (typeof refreshSidebarBlockingPill === 'function') refreshSidebarBlockingPill();
+    return;
+  }
   _closeRuleModal();
   renderRulesPage();
   if (typeof showToast === 'function') showToast('Rule added');
@@ -9382,8 +9447,329 @@ function renderRulesPage() {
       : '<div class="rules-empty">' + empties[k] + '</div>';
   });
   _renderAllowanceCard();
+  renderActiveBlocksCard();
 }
 window.renderRulesPage = renderRulesPage;
+
+// =====================================================================
+// ===== Opal-style Blocks page: "Now" card + countdown, quick =========
+// ===== actions (Block now / Schedule / Limit), templates. ============
+// Builds on the rules cache (window._rulesCache, snake_case wire shape).
+// A rule is ACTIVE NOW when: enabled, AND (no schedule OR the schedule
+// window is current), AND (no expires_at OR expires_at > now). Its END
+// is the soonest of expires_at and today's schedule-window end. =======
+// =====================================================================
+
+// Soonest end (ms epoch) for an active blocked/limited rule, or null if
+// it's permanently active with no end (no schedule, no expiry).
+function _ruleActiveEndMs(r) {
+  var ends = [];
+  if (r.expires_at) {
+    var t = Date.parse(r.expires_at);
+    if (!isNaN(t)) ends.push(t);
+  }
+  if (r.schedule && r.schedule.start && r.schedule.end) {
+    var now = new Date();
+    var parts = String(r.schedule.end).split(':');
+    var endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(),
+      (parseInt(parts[0], 10) || 0), (parseInt(parts[1], 10) || 0), 0, 0);
+    ends.push(endDate.getTime());
+  }
+  if (!ends.length) return null;  // permanent + no schedule = always, no countdown
+  return Math.min.apply(null, ends);
+}
+
+// True if the rule (blocked/limited) is enforcing right at this instant.
+function _ruleActiveNow(r) {
+  if (!r || r.enabled === false) return false;
+  if (r.treatment !== 'blocked' && r.treatment !== 'limited') return false;
+  if (r.expires_at) {
+    var t = Date.parse(r.expires_at);
+    if (!isNaN(t) && Date.now() >= t) return false;   // timed block lifted
+  }
+  return _ruleScheduleActiveNow(r.schedule);   // no schedule = always in effect
+}
+
+function _formatRemaining(ms) {
+  var s = Math.max(0, Math.floor(ms / 1000));
+  var h = Math.floor(s / 3600); s -= h * 3600;
+  var m = Math.floor(s / 60); s -= m * 60;
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+  return h > 0 ? (h + ':' + pad(m) + ':' + pad(s)) : (pad(m) + ':' + pad(s));
+}
+
+function renderActiveBlocksCard() {
+  var card = document.getElementById('blocks-now-card');
+  if (!card) return;
+  var now = Date.now();
+  var active = (window._rulesCache || []).filter(_ruleActiveNow);
+  if (!active.length) { card.style.display = 'none'; card.innerHTML = ''; return; }
+  // Sort: soonest-ending first; permanent (no end) last.
+  active.sort(function (a, b) {
+    var ea = _ruleActiveEndMs(a), eb = _ruleActiveEndMs(b);
+    if (ea == null && eb == null) return 0;
+    if (ea == null) return 1;
+    if (eb == null) return -1;
+    return ea - eb;
+  });
+  var rows = active.map(function (r) {
+    var end = _ruleActiveEndMs(r);
+    var remHtml;
+    if (end == null) {
+      remHtml = '<span class="bn-now-remaining always">always</span>';
+    } else {
+      remHtml = '<span class="bn-now-remaining">' + _formatRemaining(end - now) + '</span>';
+    }
+    var treat = r.treatment === 'limited' ? '⏳ limited' : '🚫 blocked';
+    return '<div class="bn-now-row">' +
+      '<span class="bn-now-target">' + _escapeHTML(_ruleDisplayName(r)) + '</span>' +
+      '<span class="bn-now-treat">' + treat + '</span>' +
+      remHtml +
+    '</div>';
+  }).join('');
+  card.innerHTML =
+    '<div class="blocks-now">' +
+      '<div class="blocks-now-head">' +
+        '<span class="bn-now-label">Now</span>' +
+        '<span class="bn-now-pill">Blocking</span>' +
+      '</div>' + rows +
+    '</div>';
+  card.style.display = '';
+}
+window.renderActiveBlocksCard = renderActiveBlocksCard;
+
+var _blocksNowTimer = null;
+function _startBlocksNowTicker() {
+  if (_blocksNowTimer) return;   // never stack intervals
+  _blocksNowTimer = setInterval(function () {
+    if (window.currentPage !== 'rules') { _stopBlocksNowTicker(); return; }
+    renderActiveBlocksCard();
+  }, 1000);
+}
+function _stopBlocksNowTicker() {
+  if (_blocksNowTimer) { clearInterval(_blocksNowTimer); _blocksNowTimer = null; }
+}
+window._stopBlocksNowTicker = _stopBlocksNowTicker;
+
+// --- Quick action: Block now (timed one-shot) -------------------------
+// Pick a target + a duration → CREATE_RULE blocked with expires_at = now+dur.
+var _blockNowDraft = null;
+function openBlockNowModal() {
+  _blockNowDraft = { target_kind: 'site', target: '', appName: null, minutes: 30 };
+  var existing = document.getElementById('block-now-overlay');
+  if (existing) existing.remove();
+  var durChips = [
+    { label: '15 min', m: 15 }, { label: '30 min', m: 30 }, { label: '1 hour', m: 60 },
+    { label: '2 hours', m: 120 }, { label: '3 hours', m: 180 }
+  ].map(function (d) {
+    return '<button type="button" class="bn-dur-chip" data-min="' + d.m + '" onclick="_setBlockNowDuration(' + d.m + ')">' + d.label + '</button>';
+  }).join('');
+  var html =
+    '<div id="block-now-overlay" class="ns-modal-overlay" onclick="if(event.target===this)_closeBlockNowModal()">' +
+      '<div class="ns-modal-card" style="min-width:440px; max-width:520px;">' +
+        '<div class="ns-modal-title">Block now</div>' +
+        '<div class="ns-modal-field"><label>Target</label>' +
+          '<div class="rule-seg" id="bn-kind-seg" style="margin-bottom:8px;">' +
+            '<span class="opt active" data-kind="site" onclick="_setBlockNowKind(\'site\')">Site</span>' +
+            '<span class="opt" data-kind="app" onclick="_setBlockNowKind(\'app\')">App</span>' +
+          '</div>' +
+          '<div id="bn-target-site">' +
+            '<input type="text" class="ns-modal-input" id="bn-target-input" placeholder="e.g. facebook.com">' +
+          '</div>' +
+          '<div id="bn-target-app" style="display:none; align-items:center; gap:8px;">' +
+            '<span id="bn-app-chosen" style="font-size:13px; color:var(--text-primary); flex:1;"><span style="color:var(--text-tertiary);">No app picked yet</span></span>' +
+            '<button type="button" class="rules-btn-quiet" onclick="_openBlockNowAppPicker()">Choose app…</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ns-modal-field"><label>For how long</label>' +
+          '<div class="bn-duration-row" id="bn-duration-row">' + durChips + '</div>' +
+          '<div style="display:flex; align-items:center; gap:8px; margin-top:8px;">' +
+            '<span style="font-size:12px; color:var(--text-tertiary);">or custom:</span>' +
+            '<input type="number" min="1" max="1440" class="ns-modal-input" id="bn-custom-min" style="width:90px;" placeholder="min" oninput="_setBlockNowCustom(this.value)">' +
+            '<span style="font-size:12px; color:var(--text-tertiary);">minutes</span>' +
+          '</div>' +
+          '<div style="font-size:11.5px; color:var(--text-tertiary); margin-top:8px;" id="bn-until-hint"></div>' +
+        '</div>' +
+        '<div class="rule-modal-error" id="bn-modal-error"></div>' +
+        '<div class="ns-modal-footer">' +
+          '<button class="rules-btn-quiet" onclick="_closeBlockNowModal()">Cancel</button>' +
+          '<button class="rules-add-btn" id="bn-save-btn" onclick="_confirmBlockNow()">Block</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  document.body.insertAdjacentHTML('beforeend', html);
+  _setBlockNowDuration(30);
+  setTimeout(function () { var el = document.getElementById('bn-target-input'); if (el) el.focus(); }, 50);
+}
+window.openBlockNowModal = openBlockNowModal;
+
+function _closeBlockNowModal() {
+  var o = document.getElementById('block-now-overlay');
+  if (o) o.remove();
+  _blockNowDraft = null;
+}
+window._closeBlockNowModal = _closeBlockNowModal;
+
+function _setBlockNowKind(kind) {
+  if (!_blockNowDraft) return;
+  _blockNowDraft.target_kind = kind;
+  document.querySelectorAll('#bn-kind-seg .opt').forEach(function (el) {
+    el.classList.toggle('active', el.getAttribute('data-kind') === kind);
+  });
+  var siteEl = document.getElementById('bn-target-site');
+  var appEl = document.getElementById('bn-target-app');
+  if (siteEl) siteEl.style.display = kind === 'site' ? '' : 'none';
+  if (appEl) appEl.style.display = kind === 'app' ? 'flex' : 'none';
+}
+window._setBlockNowKind = _setBlockNowKind;
+
+function _setBlockNowDuration(min) {
+  if (!_blockNowDraft) return;
+  _blockNowDraft.minutes = min;
+  document.querySelectorAll('#bn-duration-row .bn-dur-chip').forEach(function (el) {
+    var on = parseInt(el.getAttribute('data-min'), 10) === min;
+    el.style.background = on ? 'var(--accent-primary)' : '';
+    el.style.borderColor = on ? 'var(--accent-primary)' : '';
+    el.style.color = on ? '#fff' : '';
+  });
+  var custom = document.getElementById('bn-custom-min');
+  if (custom && parseInt(custom.value, 10) !== min) custom.value = '';
+  _updateBlockNowUntilHint();
+}
+window._setBlockNowDuration = _setBlockNowDuration;
+
+function _setBlockNowCustom(v) {
+  if (!_blockNowDraft) return;
+  var n = parseInt(v, 10);
+  if (isNaN(n) || n < 1) return;
+  _blockNowDraft.minutes = n;
+  document.querySelectorAll('#bn-duration-row .bn-dur-chip').forEach(function (el) {
+    el.style.background = ''; el.style.borderColor = ''; el.style.color = '';
+  });
+  _updateBlockNowUntilHint();
+}
+window._setBlockNowCustom = _setBlockNowCustom;
+
+function _updateBlockNowUntilHint() {
+  var hint = document.getElementById('bn-until-hint');
+  if (!hint || !_blockNowDraft) return;
+  var end = new Date(Date.now() + _blockNowDraft.minutes * 60000);
+  var hh = end.getHours(), mm = end.getMinutes();
+  var ampm = hh >= 12 ? 'PM' : 'AM'; var h12 = hh % 12; if (h12 === 0) h12 = 12;
+  hint.textContent = 'Blocked until ' + h12 + ':' + (mm < 10 ? '0' + mm : mm) + ' ' + ampm + ' — lifts automatically.';
+}
+
+function _openBlockNowAppPicker() {
+  var picker = document.getElementById('app-picker-modal');
+  if (picker) picker.style.zIndex = '1200';
+  appPickerContext = {
+    onPick: function (app) {
+      if (_blockNowDraft) {
+        _blockNowDraft.target = app.bundleId;
+        _blockNowDraft.appName = app.name;
+        if (typeof _blockRuleAppNames !== 'undefined') _blockRuleAppNames[app.bundleId] = app.name;
+        var chosen = document.getElementById('bn-app-chosen');
+        if (chosen) chosen.textContent = app.name;
+      }
+      hideAppPicker();
+    },
+    getAddedIds: function () { return []; }
+  };
+  showAppPicker('Pick an app');
+}
+window._openBlockNowAppPicker = _openBlockNowAppPicker;
+
+function _confirmBlockNow() {
+  if (!_blockNowDraft) return;
+  var d = _blockNowDraft;
+  var err = document.getElementById('bn-modal-error');
+  if (err) err.style.display = 'none';
+  if (d.target_kind === 'site') {
+    var inp = document.getElementById('bn-target-input');
+    d.target = _normalizeSiteTarget(inp ? inp.value : '');
+  }
+  if (!d.target) {
+    var msg = d.target_kind === 'site' ? 'Enter a site domain first — e.g. facebook.com.' : 'Pick an app first.';
+    if (err) { err.textContent = msg; err.style.display = 'block'; } else if (typeof showToast === 'function') showToast(msg, 'error');
+    return;
+  }
+  if (!d.minutes || d.minutes < 1) {
+    if (err) { err.textContent = 'Pick a duration.'; err.style.display = 'block'; }
+    return;
+  }
+  var expiresAt = new Date(Date.now() + d.minutes * 60000).toISOString();
+  var durLabel = d.minutes >= 60
+    ? (d.minutes % 60 === 0 ? (d.minutes / 60) + 'h' : Math.floor(d.minutes / 60) + 'h ' + (d.minutes % 60) + 'm')
+    : d.minutes + ' min';
+  var targetLabel = d.appName || d.target;
+  // _ruleCreated reconciles the cache. This modal has its own overlay, so
+  // close it here + toast optimistically; the pending flag tells _ruleCreated
+  // to skip its generic toast on success / surface a toast on failure.
+  window._blockNowToastPending = true;
+  sendMessage({
+    type: 'CREATE_RULE', target_kind: d.target_kind, target: d.target,
+    treatment: 'blocked', enabled: true, expires_at: expiresAt
+  });
+  _closeBlockNowModal();
+  if (typeof showToast === 'function') showToast('Blocked ' + targetLabel + ' for ' + durLabel);
+}
+window._confirmBlockNow = _confirmBlockNow;
+
+// --- Quick actions: route to the existing rule editor -----------------
+function openScheduleFromQuick() {
+  _ruleDraft = {
+    id: null, target_kind: 'site', target: '', appName: null,
+    treatment: 'blocked', scheduled: true,
+    start: '09:00', end: '17:00', days: [1, 2, 3, 4, 5], enabled: true
+  };
+  _showRuleModal('Create schedule');
+}
+window.openScheduleFromQuick = openScheduleFromQuick;
+
+function openLimitFromQuick() {
+  _ruleDraft = {
+    id: null, target_kind: 'site', target: '', appName: null,
+    treatment: 'limited', scheduled: false,
+    start: '09:00', end: '17:00', days: [1, 2, 3, 4, 5], enabled: true
+  };
+  _showRuleModal('Set time limit');
+}
+window.openLimitFromQuick = openLimitFromQuick;
+
+// --- Templates: prefill the schedule editor (user adds targets + saves) --
+var _blocksTemplates = [
+  { emoji: '💼', name: 'Work Time', when: 'Weekdays 9–5', start: '09:00', end: '17:00', days: [1, 2, 3, 4, 5] },
+  { emoji: '🌅', name: 'Morning', when: 'Daily 6–9am', start: '06:00', end: '09:00', days: [1, 2, 3, 4, 5, 6, 7] },
+  { emoji: '🎯', name: 'Deep Work Hour', when: 'Daily 2–3pm', start: '14:00', end: '15:00', days: [1, 2, 3, 4, 5, 6, 7] },
+  { emoji: '🌙', name: 'Wind Down', when: 'Daily 9–11pm', start: '21:00', end: '23:00', days: [1, 2, 3, 4, 5, 6, 7] }
+];
+function renderBlocksTemplates() {
+  var host = document.getElementById('blocks-templates');
+  if (!host) return;
+  host.innerHTML = _blocksTemplates.map(function (t, i) {
+    return '<div class="blocks-tpl-card">' +
+      '<span class="blocks-tpl-emoji">' + t.emoji + '</span>' +
+      '<div class="blocks-tpl-body">' +
+        '<div class="blocks-tpl-name">' + _escapeHTML(t.name) + '</div>' +
+        '<div class="blocks-tpl-when">' + _escapeHTML(t.when) + '</div>' +
+      '</div>' +
+      '<button class="blocks-tpl-add" onclick="_applyBlockTemplate(' + i + ')">+ Add</button>' +
+    '</div>';
+  }).join('');
+}
+window.renderBlocksTemplates = renderBlocksTemplates;
+
+function _applyBlockTemplate(i) {
+  var t = _blocksTemplates[i];
+  if (!t) return;
+  _ruleDraft = {
+    id: null, target_kind: 'site', target: '', appName: null,
+    treatment: 'blocked', scheduled: true,
+    start: t.start, end: t.end, days: t.days.slice(), enabled: true
+  };
+  _showRuleModal('New block · ' + t.name);
+}
+window._applyBlockTemplate = _applyBlockTemplate;
 
 // --- Row actions --------------------------------------------------------
 
