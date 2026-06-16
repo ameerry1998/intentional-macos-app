@@ -2236,14 +2236,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // then dismiss the cards + confirm in-thread. Does NOT close the chat —
         // the user may keep talking. Tighten-only (creating never trips strict).
         chat.onAcceptRules = { [weak self, weak chat] rules in
-            self?.applyCoachProposedRules(rules)
+            let summaries = self?.applyCoachProposedRules(rules) ?? []
             guard let chat = chat else { return }
-            let n = rules.count
             chat.proposedRules = nil
             chat.selectedRules = []
-            chat.messages.append(.init(
-                role: "coach",
-                content: "Done — \(n) limit\(n == 1 ? "" : "s") set. You can manage these in Rules anytime."))
+            // Honest confirmation: name each rule + whether it auto-lifts.
+            // "Done — facebook blocked until 3:42 PM." / "...blocked indefinitely."
+            let body: String
+            if summaries.isEmpty {
+                body = "Done. You can manage your rules in Rules anytime."
+            } else {
+                body = "Done — \(summaries.joined(separator: "; "))."
+                    + " You can manage these in Rules anytime."
+            }
+            chat.messages.append(.init(role: "coach", content: body))
         }
 
         // Send: append the user turn + fire the next coachChat() turn.
@@ -2355,12 +2361,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// create is fire-and-forget; a `.duplicate` (409 — already blocked/limited)
     /// is success from the user's point of view, so it's swallowed.
     @MainActor
-    private func applyCoachProposedRules(_ rules: [BackendClient.CoachProposedRule]) {
+    /// Create the user-confirmed coach block/limit rules. A rule carrying
+    /// `durationMinutes` becomes a TIMED block: `expires_at = now + duration`,
+    /// which auto-lifts at that time (even under strict mode). Returns one
+    /// human phrase per created rule (e.g. "facebook blocked until 3:42 PM" or
+    /// "facebook blocked indefinitely") so the in-chat confirmation is honest.
+    @discardableResult
+    private func applyCoachProposedRules(_ rules: [BackendClient.CoachProposedRule]) -> [String] {
         guard let store = ruleStore else {
             postLog("🧭 Coach rules: rule store unavailable — cannot create rules")
-            return
+            return []
         }
-        var created: [String] = []
+        let timeFmt = DateFormatter()
+        timeFmt.dateStyle = .none
+        timeFmt.timeStyle = .short
+        var summaries: [String] = []
         for r in rules {
             let kind: RuleTargetKind = (r.targetKind == "app") ? .app : .site
             let treatment: RuleTreatment
@@ -2369,10 +2384,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             case "limited": treatment = .limited
             default: continue   // safety net — never create .allowed or anything else
             }
+            let verb = (treatment == .blocked) ? "blocked" : "limited"
+            // Timed block → expires_at = now + duration.
+            var expiresAt: Date? = nil
+            if let mins = r.durationMinutes, mins > 0 {
+                expiresAt = Date().addingTimeInterval(Double(mins) * 60.0)
+            }
+            if let exp = expiresAt {
+                summaries.append("\(r.target) \(verb) until \(timeFmt.string(from: exp))")
+            } else {
+                summaries.append("\(r.target) \(verb) indefinitely")
+            }
             let payload = RuleCreatePayload(
                 targetKind: kind, target: r.target,
-                treatment: treatment, schedule: nil, enabled: true)
-            created.append("\(treatment.rawValue) \(r.target)")
+                treatment: treatment, schedule: nil, enabled: true,
+                expiresAt: expiresAt)
             Task {
                 do {
                     _ = try await store.create(payload)
@@ -2383,7 +2409,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        postLog("🧭 Coach rules: applying \(created.count) — \(created.joined(separator: ", "))")
+        postLog("🧭 Coach rules: applying \(summaries.count) — \(summaries.joined(separator: ", "))")
+        return summaries
     }
 
     /// Turn the user-confirmed plan sessions into real scheduled Time Blocks.

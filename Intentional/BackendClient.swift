@@ -2219,6 +2219,10 @@ class BackendClient {
         let targetKind: String   // "site" | "app"
         let treatment: String    // "blocked" | "limited"
         let reason: String
+        /// Timed block (Feature 1): when present + positive, the accepted rule
+        /// gets `expires_at = now + durationMinutes` and auto-lifts at that
+        /// time. nil/0 = an indefinite block.
+        let durationMinutes: Int?
     }
 
     /// A set of block/limit rules the coach proposes in one turn.
@@ -2333,9 +2337,15 @@ class BackendClient {
                     guard treatment == "blocked" || treatment == "limited" else { continue }
                     let reason = (r["reason"] as? String)?
                         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    // Optional timed expiry. Accept only a sane positive window;
+                    // ignore 0/negative/huge values (treat as indefinite).
+                    let rawDuration = r["duration_minutes"] as? Int
+                    let duration: Int? = (rawDuration.map { (1...1440).contains($0) } ?? false)
+                        ? rawDuration : nil
                     parsed.append(CoachProposedRule(
                         target: target, targetKind: kind,
-                        treatment: treatment, reason: reason))
+                        treatment: treatment, reason: reason,
+                        durationMinutes: duration))
                 }
                 if !parsed.isEmpty {
                     rules = CoachProposedRules(rules: parsed)
