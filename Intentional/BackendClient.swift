@@ -2192,6 +2192,24 @@ class BackendClient {
         let targetMinutes: Int
     }
 
+    /// One session within a proposed whole-day plan. `startHour`/`startMinute`
+    /// are split from the backend's "HH:MM" `start_time` string. The end time is
+    /// computed from start + `durationMinutes` by the caller.
+    struct CoachPlanSession {
+        let title: String
+        let intentText: String
+        let startHour: Int
+        let startMinute: Int
+        let durationMinutes: Int
+    }
+
+    /// A whole-day plan the coach proposes (Feature 1, plan-my-day). The user
+    /// confirms a subset of sessions, each of which becomes an auto-starting
+    /// scheduled Time Block.
+    struct CoachProposedPlan {
+        let sessions: [CoachPlanSession]
+    }
+
     /// POST /coach/chat — the "Plan it → chat" planning conversation. Send the
     /// full thread oldest-first (last entry is the newest user message); the
     /// backend (DeepSeek) replies and, once it has enough to commit to, returns
@@ -2200,7 +2218,7 @@ class BackendClient {
     /// Returns nil on ANY failure (non-200, parse error, offline, timeout) so
     /// the UI can show a gentle "couldn't reach coach" line inline. ~25s
     /// timeout (DeepSeek is slow on the first reasoning turn).
-    func coachChat(messages: [CoachChatTurn]) async -> (reply: String, proposed: CoachProposedFocus?)? {
+    func coachChat(messages: [CoachChatTurn]) async -> (reply: String, proposed: CoachProposedFocus?, plan: CoachProposedPlan?)? {
         guard let url = URL(string: "\(baseURL)/coach/chat") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -2238,7 +2256,43 @@ class BackendClient {
                         targetMinutes: target > 0 ? target : 0)
                 }
             }
-            return (reply, proposed)
+
+            // A whole-day plan (Feature 1). A turn returns at most one of
+            // proposed_focus / proposed_plan. We parse defensively: drop any
+            // malformed session; if none survive, the plan is nil.
+            var plan: CoachProposedPlan? = nil
+            if let pp = json["proposed_plan"] as? [String: Any],
+               let rawSessions = pp["sessions"] as? [[String: Any]] {
+                var sessions: [CoachPlanSession] = []
+                for s in rawSessions {
+                    let title = (s["title"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let intentText = (s["intent_text"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? title
+                    // start_time is a "HH:MM" 24h string — split + validate.
+                    let startTime = (s["start_time"] as? String) ?? ""
+                    let parts = startTime.split(separator: ":")
+                    guard parts.count == 2,
+                          let sh = Int(parts[0]), (0...23).contains(sh),
+                          let sm = Int(parts[1]), (0...59).contains(sm) else {
+                        continue
+                    }
+                    let duration = s["duration_minutes"] as? Int ?? 0
+                    guard (5...600).contains(duration) else { continue }
+                    guard !title.isEmpty else { continue }
+                    sessions.append(CoachPlanSession(
+                        title: title,
+                        intentText: intentText.isEmpty ? title : intentText,
+                        startHour: sh,
+                        startMinute: sm,
+                        durationMinutes: duration))
+                }
+                if !sessions.isEmpty {
+                    plan = CoachProposedPlan(sessions: sessions)
+                }
+            }
+
+            return (reply, proposed, plan)
         } catch {
             return nil
         }
