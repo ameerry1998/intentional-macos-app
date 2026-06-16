@@ -49,25 +49,33 @@ struct Rule: Codable, Identifiable {
     /// Opaque schedule blob (client-defined shape; nil = always in effect).
     var schedule: [String: AnyCodable]?
     var enabled: Bool
+    /// Timed-block expiry (Feature 1, Opal blocks rebuild). When set and now ≥
+    /// expiresAt the rule is no longer enforced — the block AUTO-LIFTS, even
+    /// under strict mode (expiry is the block doing exactly what was asked, not
+    /// a loosen). nil = never auto-expires. Backend column `expires_at`.
+    var expiresAt: Date?
     var createdAt: Date
     var updatedAt: Date
 
     private enum CodingKeys: String, CodingKey {
         case id, target, treatment, schedule, enabled
         case targetKind = "target_kind"
+        case expiresAt = "expires_at"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }
 
     init(id: UUID, targetKind: RuleTargetKind, target: String,
          treatment: RuleTreatment, schedule: [String: AnyCodable]? = nil,
-         enabled: Bool = true, createdAt: Date = Date(), updatedAt: Date = Date()) {
+         enabled: Bool = true, expiresAt: Date? = nil,
+         createdAt: Date = Date(), updatedAt: Date = Date()) {
         self.id = id
         self.targetKind = targetKind
         self.target = target
         self.treatment = treatment
         self.schedule = schedule
         self.enabled = enabled
+        self.expiresAt = expiresAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -82,7 +90,8 @@ struct Rule: Codable, Identifiable {
         self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         // Timestamps arrive as ISO8601 strings, possibly with fractional
         // seconds (Supabase) — parse manually so we don't depend on the
-        // decoder's dateDecodingStrategy.
+        // decoder's dateDecodingStrategy. expires_at is ISO string or null.
+        self.expiresAt = Self.parseDate(try c.decodeIfPresent(String.self, forKey: .expiresAt))
         self.createdAt = Self.parseDate(try c.decodeIfPresent(String.self, forKey: .createdAt)) ?? Date()
         self.updatedAt = Self.parseDate(try c.decodeIfPresent(String.self, forKey: .updatedAt)) ?? Date()
     }
@@ -95,6 +104,7 @@ struct Rule: Codable, Identifiable {
         try c.encode(treatment, forKey: .treatment)
         try c.encodeIfPresent(schedule, forKey: .schedule)
         try c.encode(enabled, forKey: .enabled)
+        if let expiresAt { try c.encode(Self.isoString(expiresAt), forKey: .expiresAt) }
         try c.encode(Self.isoString(createdAt), forKey: .createdAt)
         try c.encode(Self.isoString(updatedAt), forKey: .updatedAt)
     }
@@ -133,7 +143,7 @@ struct Rule: Codable, Identifiable {
     }
 
     static func isoString(_ d: Date) -> String {
-        isoPlain.string(from: d)
+        isoFractional.string(from: d)
     }
 }
 
@@ -175,10 +185,35 @@ struct RuleCreatePayload: Codable {
     var treatment: RuleTreatment
     var schedule: [String: AnyCodable]?
     var enabled: Bool = true
+    /// Timed-block expiry — sent as ISO8601 only when non-nil (a timed coach
+    /// block sets now + duration). Omitted = the rule never auto-expires.
+    var expiresAt: Date?
 
     private enum CodingKeys: String, CodingKey {
         case target, treatment, schedule, enabled
         case targetKind = "target_kind"
+        case expiresAt = "expires_at"
+    }
+
+    init(targetKind: RuleTargetKind, target: String, treatment: RuleTreatment,
+         schedule: [String: AnyCodable]? = nil, enabled: Bool = true,
+         expiresAt: Date? = nil) {
+        self.targetKind = targetKind
+        self.target = target
+        self.treatment = treatment
+        self.schedule = schedule
+        self.enabled = enabled
+        self.expiresAt = expiresAt
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(targetKind, forKey: .targetKind)
+        try c.encode(target, forKey: .target)
+        try c.encode(treatment, forKey: .treatment)
+        try c.encodeIfPresent(schedule, forKey: .schedule)
+        try c.encode(enabled, forKey: .enabled)
+        if let expiresAt { try c.encode(Rule.isoString(expiresAt), forKey: .expiresAt) }
     }
 }
 
@@ -193,22 +228,44 @@ struct RuleUpdatePayload: Codable {
     var schedule: [String: AnyCodable]?
     var clearSchedule: Bool?
     var enabled: Bool?
+    /// Set/extend a timed expiry. A bare `"expires_at": null` is treated as
+    /// omitted by the backend — set `clearExpiry = true` to null out an expiry
+    /// (make a timed block indefinite).
+    var expiresAt: Date?
+    var clearExpiry: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case target, treatment, schedule, enabled
         case targetKind = "target_kind"
         case clearSchedule = "clear_schedule"
+        case expiresAt = "expires_at"
+        case clearExpiry = "clear_expires"
     }
 
     init(targetKind: RuleTargetKind? = nil, target: String? = nil,
          treatment: RuleTreatment? = nil, schedule: [String: AnyCodable]? = nil,
-         clearSchedule: Bool? = nil, enabled: Bool? = nil) {
+         clearSchedule: Bool? = nil, enabled: Bool? = nil,
+         expiresAt: Date? = nil, clearExpiry: Bool? = nil) {
         self.targetKind = targetKind
         self.target = target
         self.treatment = treatment
         self.schedule = schedule
         self.clearSchedule = clearSchedule
         self.enabled = enabled
+        self.expiresAt = expiresAt
+        self.clearExpiry = clearExpiry
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(targetKind, forKey: .targetKind)
+        try c.encodeIfPresent(target, forKey: .target)
+        try c.encodeIfPresent(treatment, forKey: .treatment)
+        try c.encodeIfPresent(schedule, forKey: .schedule)
+        try c.encodeIfPresent(clearSchedule, forKey: .clearSchedule)
+        try c.encodeIfPresent(enabled, forKey: .enabled)
+        if let expiresAt { try c.encode(Rule.isoString(expiresAt), forKey: .expiresAt) }
+        try c.encodeIfPresent(clearExpiry, forKey: .clearExpiry)
     }
 }
 

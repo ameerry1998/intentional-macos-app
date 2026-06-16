@@ -156,7 +156,9 @@ struct EnforcementResolver {
                                calendar: Calendar = .current) -> RuleSets {
         var out = RuleSets()
         for r in rules {
-            guard r.enabled, scheduleActive(r.schedule, at: date, calendar: calendar) else { continue }
+            guard r.enabled,
+                  scheduleActive(r.schedule, at: date, expiresAt: r.expiresAt, calendar: calendar)
+            else { continue }
             switch (r.targetKind, r.treatment) {
             case (.site, .allowed): out.allowedSites.insert(r.target.lowercased())
             case (.site, .blocked): out.blockedSites.insert(r.target.lowercased())
@@ -172,8 +174,16 @@ struct EnforcementResolver {
     /// R3 schedule blob: `{ start: "HH:MM", end: "HH:MM", days: [1..7] }`
     /// (ISO weekdays, Mon=1). nil or unparseable = always in effect — a
     /// malformed schedule must not silently disable a rule the user sees as ON.
+    ///
+    /// `expiresAt` (Feature 1, timed blocks): once `date >= expiresAt` the rule
+    /// is no longer active and the block AUTO-LIFTS — unconditionally, with NO
+    /// strict-mode gate (expiry is the block doing exactly what was asked, not a
+    /// loosen). This runs in the enforcement hot path, so the check is a single
+    /// comparison up front.
     static func scheduleActive(_ schedule: [String: AnyCodable]?, at date: Date,
+                               expiresAt: Date? = nil,
                                calendar: Calendar = .current) -> Bool {
+        if let expiresAt, date >= expiresAt { return false }
         guard let schedule else { return true }
         guard let startStr = schedule["start"]?.value as? String,
               let endStr = schedule["end"]?.value as? String,

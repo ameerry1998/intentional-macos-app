@@ -151,6 +151,34 @@ actor RuleStore {
         return fresh
     }
 
+    /// Reap (hard-delete) rules whose timed expiry is well in the past.
+    /// Enforcement already ignores an expired rule the instant it expires
+    /// (EnforcementResolver.scheduleActive), so this is pure tidy-up to stop
+    /// one-shot timed blocks from piling up. A 1h grace window after expiry
+    /// means a rule that "just expired" still lingers briefly (so the UI can
+    /// show "just lifted" if it wants) before being swept. Best-effort: delete
+    /// failures are swallowed and retried next tick.
+    private static let expiryReapGrace: TimeInterval = 3600  // 1 hour
+
+    func reapExpiredRules(now: Date = Date()) async {
+        let stale = byId.values.filter { rule in
+            guard let exp = rule.expiresAt else { return false }
+            return now > exp.addingTimeInterval(Self.expiryReapGrace)
+        }
+        guard !stale.isEmpty, let backend else { return }
+        var removedAny = false
+        for rule in stale {
+            if await backend.deleteRule(id: rule.id) {
+                byId[rule.id] = nil
+                removedAny = true
+            }
+        }
+        if removedAny {
+            persistToDisk()
+            await notifyRulesChanged()
+        }
+    }
+
     private func notifyRulesChanged() async {
         await MainActor.run {
             NotificationCenter.default.post(name: .rulesDidChange, object: nil)
@@ -184,6 +212,7 @@ actor RuleStore {
                 Task {
                     await self?.pull()
                     await self?.refreshAllowance()
+                    await self?.reapExpiredRules()
                 }
             }
             t.tolerance = 5.0
