@@ -11,6 +11,9 @@ import SwiftUI
 struct CoachChatView: View {
     @ObservedObject var chat: CoachChatData
 
+    /// Flips the copy icon to a checkmark briefly after a successful copy.
+    @State private var didCopy: Bool = false
+
     // Match the pill palette (kept in sync with DeepWorkTimerView).
     private let bgColor = Color(red: 0.09, green: 0.09, blue: 0.11)
     private let textPrimary = Color(red: 0.95, green: 0.95, blue: 0.95)
@@ -33,7 +36,12 @@ struct CoachChatView: View {
                 .padding(.top, 16)
                 .padding(.bottom, 10)
 
-            thread
+            ZStack {
+                thread
+                if chat.isShowingHistory {
+                    historyList
+                }
+            }
 
             if let err = chat.errorText {
                 Text(err)
@@ -83,12 +91,58 @@ struct CoachChatView: View {
                 .foregroundColor(focusedStart)
                 .tracking(1.2)
             Spacer()
+
+            // History — reopen a past saved chat. Lazily loads the list on tap.
+            Button(action: {
+                if chat.isShowingHistory {
+                    chat.isShowingHistory = false
+                } else {
+                    chat.isShowingHistory = true
+                    chat.onLoadHistory()
+                }
+            }) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(chat.isShowingHistory ? focusedStart : textSecondary)
+            }
+            .buttonStyle(.plain)
+            .help("Recent chats")
+
+            // Copy — put the whole conversation on the clipboard.
+            Button(action: copyConversation) {
+                Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(didCopy ? focusedStart : textSecondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(chat.messages.isEmpty)
+            .opacity(chat.messages.isEmpty ? 0.4 : 1.0)
+            .help("Copy conversation")
+
             Button(action: { chat.onClose() }) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundColor(textSecondary)
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Copy
+
+    /// Serialize the thread to plain text and write it to the pasteboard.
+    private func copyConversation() {
+        guard !chat.messages.isEmpty else { return }
+        let text = chat.messages.map { turn -> String in
+            let speaker = turn.role == "user" ? "You" : "Coach"
+            return "\(speaker): \(turn.content)"
+        }.joined(separator: "\n\n")
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        withAnimation(.easeOut(duration: 0.15)) { didCopy = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            withAnimation(.easeOut(duration: 0.2)) { didCopy = false }
         }
     }
 
@@ -119,6 +173,94 @@ struct CoachChatView: View {
             }
         }
         .frame(maxHeight: .infinity)
+    }
+
+    // MARK: - History list (resume a past chat)
+
+    private var historyList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("RECENT CHATS")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(focusedStart)
+                    .tracking(1.2)
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 8)
+
+            if chat.recentChats.isEmpty {
+                Text("No saved chats yet.")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(textSecondary)
+                    .padding(.horizontal, 18)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 6) {
+                        ForEach(Array(chat.recentChats.enumerated()), id: \.offset) { _, summary in
+                            Button(action: { chat.onResume(summary.id) }) {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "bubble.left.and.bubble.right")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundColor(textSecondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(summary.title)
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(textPrimary)
+                                            .lineLimit(1)
+                                        if !shortDate(summary.updatedAt).isEmpty {
+                                            Text(shortDate(summary.updatedAt))
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundColor(textSecondary)
+                                        }
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 9)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(coachBubbleBg)
+                                .cornerRadius(10)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(fieldBorder, lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 6)
+        .background(bgColor)
+    }
+
+    /// Render an ISO-8601 `updated_at` as a compact "Jun 16" / "Jun 16, 2025".
+    /// Returns "" if it can't be parsed (we just hide the line then).
+    private func shortDate(_ iso: String) -> String {
+        guard !iso.isEmpty else { return "" }
+        let parsers: [ISO8601DateFormatter] = {
+            let withFrac = ISO8601DateFormatter()
+            withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let plain = ISO8601DateFormatter()
+            plain.formatOptions = [.withInternetDateTime]
+            return [withFrac, plain]
+        }()
+        for p in parsers {
+            if let date = p.date(from: iso) {
+                let out = DateFormatter()
+                let cal = Calendar.current
+                out.dateFormat = cal.isDate(date, equalTo: Date(), toGranularity: .year)
+                    ? "MMM d" : "MMM d, yyyy"
+                return out.string(from: date)
+            }
+        }
+        return ""
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
