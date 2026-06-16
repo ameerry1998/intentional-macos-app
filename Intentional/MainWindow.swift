@@ -3973,6 +3973,13 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         } else {
             d["schedule"] = NSNull()
         }
+        // Timed-block expiry — ISO string when set, null when permanent. The
+        // Blocks page reads this to drive the live "Remaining" countdown.
+        if let exp = r.expiresAt {
+            d["expires_at"] = Rule.isoString(exp)
+        } else {
+            d["expires_at"] = NSNull()
+        }
         return d
     }
 
@@ -4023,9 +4030,11 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         }
         let schedule = (body["schedule"] as? [String: Any]).map { $0.mapValues { AnyCodable($0) } }
         let enabled = (body["enabled"] as? Bool) ?? true
+        // Timed block: "Block X for an hour" sends expires_at = now + duration.
+        let expiresAt = Rule.parseDate(body["expires_at"] as? String)
         let payload = RuleCreatePayload(
             targetKind: kind, target: target, treatment: treatment,
-            schedule: schedule, enabled: enabled
+            schedule: schedule, enabled: enabled, expiresAt: expiresAt
         )
         Task {
             do {
@@ -4086,7 +4095,9 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
             treatment: (body["treatment"] as? String).flatMap { RuleTreatment(rawValue: $0) },
             schedule: (body["schedule"] as? [String: Any]).map { $0.mapValues { AnyCodable($0) } },
             clearSchedule: (body["clear_schedule"] as? Bool) == true ? true : nil,
-            enabled: body["enabled"] as? Bool
+            enabled: body["enabled"] as? Bool,
+            expiresAt: Rule.parseDate(body["expires_at"] as? String),
+            clearExpiry: (body["clear_expires"] as? Bool) == true ? true : nil
         )
         Task {
             // R4(d): loosening a rule (disable a 🚫, demote treatment) is
