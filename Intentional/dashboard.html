@@ -5324,6 +5324,13 @@ body.theme-effects-warm::after {
         <!-- AI Scoring row removed (Settings Consolidation S2, 2026-06-10):
              model is hardcoded to Qwen3-4B; Focus Profile editing lives on the
              Account page (About me / Focus Profile card). -->
+        <!-- Coach Memory (June 2026): the durable profile the conversational
+             coach remembers; users can read / hand-edit / clear it. -->
+        <div class="settings-menu-row" onclick="showSettingsDetail('coach-memory')">
+          <div class="settings-menu-icon" style="background:rgba(167,139,250,0.12);color:#a78bfa;">🧠</div>
+          <div class="settings-menu-info"><div class="settings-menu-title">What your coach knows about you</div><div class="settings-menu-sub">Memories it's picked up</div></div>
+          <span class="settings-menu-chevron">›</span>
+        </div>
         <!-- Strictness dial (Calm-Down Pass D2, 2026-06-10) — one global
              Gentle/Standard/Strict control replacing the 14 per-block-type
              checkboxes; the old checkboxes survive under Advanced. -->
@@ -5407,6 +5414,31 @@ body.theme-effects-warm::after {
     </div>
 
     </div><!-- end detail-account -->
+
+    <!-- Detail: Coach Memory ("What your coach knows about you") —
+         the durable profile the conversational coach remembers. Editable +
+         clearable by hand. Wired to /coach/memory (GET/PUT/DELETE) via the
+         GET_COACH_MEMORY / SAVE_COACH_MEMORY / CLEAR_COACH_MEMORY bridge. -->
+    <div class="settings-detail" id="settings-detail-coach-memory">
+      <button class="settings-detail-back" onclick="hideSettingsDetail()">‹ Settings</button>
+      <div class="settings-detail-title">What your coach knows about you</div>
+    <div class="settings-card">
+      <div class="setting-desc" style="padding: 2px 20px 8px;">
+        Memories it's picked up. Edit or clear anytime.
+      </div>
+      <div style="padding: 4px 20px 16px;">
+        <textarea id="coach-memory-input" class="focus-textarea" rows="10"
+          maxlength="4000"
+          placeholder="Your coach hasn't noted anything yet. As you plan and focus, it'll remember durable facts here — and you can edit them by hand."
+          oninput="window._coachMemoryDirty = true"></textarea>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
+          <button class="btn-secondary" onclick="clearCoachMemoryPrompt()">Clear all</button>
+          <button class="btn-small" onclick="saveCoachMemory()">Save</button>
+        </div>
+      </div>
+    </div>
+
+    </div><!-- end detail-coach-memory -->
 
     <!-- Detail: Theme -->
     <div class="settings-detail" id="settings-detail-theme">
@@ -6068,7 +6100,97 @@ function showSettingsDetail(id) {
     }
     sendMessage({ type: 'GET_SETTINGS' });
   }
+  if (id === 'coach-memory') {
+    // Fetch the latest durable profile each time the panel opens; the
+    // _coachMemory receiver populates the textarea when it lands.
+    if (typeof loadCoachMemory === 'function') loadCoachMemory();
+  }
 }
+
+// ===== Coach Memory ("What your coach knows about you") =====
+// The durable profile the conversational coach remembers. Read / hand-edit /
+// clear, backed by /coach/memory via the GET/SAVE/CLEAR_COACH_MEMORY bridge.
+function loadCoachMemory() {
+  var el = document.getElementById('coach-memory-input');
+  if (el) { el.value = ''; el.placeholder = 'Loading…'; }
+  window._coachMemoryDirty = false;
+  sendMessage({ type: 'GET_COACH_MEMORY' });
+}
+window.loadCoachMemory = loadCoachMemory;
+
+// Swift → JS: the fetched profile text. ok=false means the fetch failed.
+window._coachMemory = function(data) {
+  var el = document.getElementById('coach-memory-input');
+  if (!el) return;
+  el.placeholder = "Your coach hasn't noted anything yet. As you plan and focus, it'll remember durable facts here — and you can edit them by hand.";
+  if (data && data.ok) {
+    el.value = (data.content || '');
+  } else {
+    if (typeof showToast === 'function') showToast("Couldn't load your coach's memory", 'error');
+  }
+  window._coachMemoryDirty = false;
+};
+
+function saveCoachMemory() {
+  var el = document.getElementById('coach-memory-input');
+  if (!el) return;
+  var content = (el.value || '').trim();
+  sendMessage({ type: 'SAVE_COACH_MEMORY', content: content });
+  window._coachMemoryDirty = false;
+}
+window.saveCoachMemory = saveCoachMemory;
+
+// Swift → JS: PUT result. Reflect the canonical saved text back into the box.
+window._coachMemorySaved = function(data) {
+  var el = document.getElementById('coach-memory-input');
+  if (data && data.ok) {
+    if (el && typeof data.content === 'string') el.value = data.content;
+    if (typeof showToast === 'function') showToast('Saved');
+  } else {
+    if (typeof showToast === 'function') showToast("Couldn't save — try again", 'error');
+  }
+};
+
+// Clear-all uses an .ns-modal-overlay confirm — WKWebView drops window.confirm.
+function clearCoachMemoryPrompt() {
+  var existing = document.getElementById('coach-memory-clear-overlay');
+  if (existing) existing.remove();
+  var html =
+    '<div id="coach-memory-clear-overlay" class="ns-modal-overlay" onclick="if(event.target===this)this.remove()">' +
+      '<div class="ns-modal-card" style="min-width:360px; max-width:420px;">' +
+        '<div class="ns-modal-title">Clear what your coach knows?</div>' +
+        '<div style="font-size:13px; color:var(--text-secondary); margin-bottom:6px;">' +
+          'This erases the profile your coach has built up. It\'ll start learning again from scratch.' +
+        '</div>' +
+        '<div class="ns-modal-footer">' +
+          '<button class="rules-btn-quiet" onclick="document.getElementById(\'coach-memory-clear-overlay\').remove()">Cancel</button>' +
+          '<button class="btn-danger" onclick="_confirmClearCoachMemory()">Clear all</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+window.clearCoachMemoryPrompt = clearCoachMemoryPrompt;
+
+function _confirmClearCoachMemory() {
+  var overlay = document.getElementById('coach-memory-clear-overlay');
+  if (overlay) overlay.remove();
+  sendMessage({ type: 'CLEAR_COACH_MEMORY' });
+}
+window._confirmClearCoachMemory = _confirmClearCoachMemory;
+
+// Swift → JS: DELETE result.
+window._coachMemoryCleared = function(data) {
+  if (data && data.ok) {
+    var el = document.getElementById('coach-memory-input');
+    if (el) el.value = '';
+    window._coachMemoryDirty = false;
+    if (typeof showToast === 'function') showToast('Cleared');
+  } else {
+    if (typeof showToast === 'function') showToast("Couldn't clear — try again", 'error');
+  }
+};
+
 // ===== Strict Mode page =====
 // `strictModeEnabled` is the canonical boolean. The Swift side enforces all the
 // hard rules (daemon syncs, partner-unlock required to disable, etc.). The JS

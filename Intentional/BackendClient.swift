@@ -2373,6 +2373,62 @@ class BackendClient {
         }
     }
 
+    // MARK: - Coach Memory (durable profile the coach remembers)
+
+    /// GET /coach/memory → {"content": "<profile text or ''>"}.
+    /// Returns the stored profile text ("" when empty) or nil on any failure.
+    func getCoachMemory() async -> String? {
+        guard let url = URL(string: "\(baseURL)/coach/memory") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, isSuccess(http.statusCode),
+                  let json = parseJSON(data) else {
+                return nil
+            }
+            return (json["content"] as? String) ?? ""
+        } catch {
+            return nil
+        }
+    }
+
+    /// PUT /coach/memory body {"content": "<text>"} (≤4000 chars) →
+    /// {"content": "<saved>"}. Returns the saved text or nil on any failure.
+    func putCoachMemory(_ content: String) async -> String? {
+        guard let url = URL(string: "\(baseURL)/coach/memory") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["content": content])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, isSuccess(http.statusCode),
+                  let json = parseJSON(data) else {
+                return nil
+            }
+            return (json["content"] as? String) ?? content
+        } catch {
+            return nil
+        }
+    }
+
+    /// DELETE /coach/memory → {"cleared": true}. Returns success.
+    func clearCoachMemory() async -> Bool {
+        guard let url = URL(string: "\(baseURL)/coach/memory") else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "DELETE"
+        request.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse).map { isSuccess($0.statusCode) } ?? false
+        } catch {
+            return false
+        }
+    }
+
     // MARK: - Intention Strictness (Spec 3 — May 2026)
 
     enum StrictnessUpdateError: Error, LocalizedError {

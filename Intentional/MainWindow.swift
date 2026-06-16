@@ -853,6 +853,19 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                 handleGetGoalSessions(id: id)
             }
 
+        // June 2026 — Coach Memory ("What your coach knows about you")
+        // Editable durable profile the conversational coach remembers.
+        case "GET_COACH_MEMORY":
+            handleGetCoachMemory()
+
+        case "SAVE_COACH_MEMORY":
+            if let body = message.body as? [String: Any] {
+                handleSaveCoachMemory(body)
+            }
+
+        case "CLEAR_COACH_MEMORY":
+            handleClearCoachMemory()
+
         // June 2026 — Rules Consolidation R2 (unified blocked/limited/allowed
         // rules + shared allowance). Handlers only; Rules page UI is R3.
         // "Leisure pool" renamed "allowance" 2026-06-11; the old
@@ -4180,6 +4193,42 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                     self.emitAllowance(["error": "config update failed"])
                 }
             }
+        }
+    }
+
+    // MARK: - Coach Memory handlers
+
+    /// GET_COACH_MEMORY → fetch the durable coach profile, reply to JS via
+    /// window._coachMemory({content, ok}). content is "" when empty; ok=false
+    /// signals a fetch failure so the UI can show "couldn't load".
+    private func handleGetCoachMemory() {
+        Task { @MainActor in
+            let content = await self.appDelegate?.backendClient?.getCoachMemory()
+            self.callJSCallback("_coachMemory", data: [
+                "content": content ?? "",
+                "ok": content != nil
+            ])
+        }
+    }
+
+    /// SAVE_COACH_MEMORY {content} → PUT the edited profile, reply with the
+    /// saved text + ok flag via window._coachMemorySaved.
+    private func handleSaveCoachMemory(_ body: [String: Any]) {
+        let content = (body["content"] as? String) ?? ""
+        Task { @MainActor in
+            let saved = await self.appDelegate?.backendClient?.putCoachMemory(content)
+            self.callJSCallback("_coachMemorySaved", data: [
+                "content": saved ?? content,
+                "ok": saved != nil
+            ])
+        }
+    }
+
+    /// CLEAR_COACH_MEMORY → DELETE the profile, reply via window._coachMemoryCleared.
+    private func handleClearCoachMemory() {
+        Task { @MainActor in
+            let ok = await self.appDelegate?.backendClient?.clearCoachMemory() ?? false
+            self.callJSCallback("_coachMemoryCleared", data: ["ok": ok])
         }
     }
 
