@@ -2232,6 +2232,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // Accept proposed block/limit rules: create real Rules via RuleStore,
+        // then dismiss the cards + confirm in-thread. Does NOT close the chat —
+        // the user may keep talking. Tighten-only (creating never trips strict).
+        chat.onAcceptRules = { [weak self, weak chat] rules in
+            self?.applyCoachProposedRules(rules)
+            guard let chat = chat else { return }
+            let n = rules.count
+            chat.proposedRules = nil
+            chat.selectedRules = []
+            chat.messages.append(.init(
+                role: "coach",
+                content: "Done — \(n) limit\(n == 1 ? "" : "s") set. You can manage these in Rules anytime."))
+        }
+
         // Send: append the user turn + fire the next coachChat() turn.
         chat.onSend = { [weak self, weak chat] text in
             guard let chat = chat else { return }
@@ -2269,6 +2283,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     chat.proposed = nil
                     chat.proposedPlan = nil
                     chat.selectedSessions = []
+                    chat.proposedRules = nil
+                    chat.selectedRules = []
                     chat.errorText = nil
                     self?.postLog("🧭 Coach chat: resumed thread \(id) (\(turns.count) msgs)")
                 }
@@ -2324,8 +2340,50 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     // Default: every session checked.
                     chat.selectedSessions = Set(plan.sessions.indices)
                 }
+                if let rules = result.rules {
+                    chat.proposedRules = rules
+                    // Default: every rule checked.
+                    chat.selectedRules = Set(rules.rules.indices)
+                }
             }
         }
+    }
+
+    /// Turn the user-confirmed coach rules into real `Rule`s via RuleStore.
+    /// Tighten-only — only 🚫 blocked / ⏳ limited are created (never ✅ allowed),
+    /// and creating a tightening rule does NOT trip the strict-mode gate. Each
+    /// create is fire-and-forget; a `.duplicate` (409 — already blocked/limited)
+    /// is success from the user's point of view, so it's swallowed.
+    @MainActor
+    private func applyCoachProposedRules(_ rules: [BackendClient.CoachProposedRule]) {
+        guard let store = ruleStore else {
+            postLog("🧭 Coach rules: rule store unavailable — cannot create rules")
+            return
+        }
+        var created: [String] = []
+        for r in rules {
+            let kind: RuleTargetKind = (r.targetKind == "app") ? .app : .site
+            let treatment: RuleTreatment
+            switch r.treatment {
+            case "blocked": treatment = .blocked
+            case "limited": treatment = .limited
+            default: continue   // safety net — never create .allowed or anything else
+            }
+            let payload = RuleCreatePayload(
+                targetKind: kind, target: r.target,
+                treatment: treatment, schedule: nil, enabled: true)
+            created.append("\(treatment.rawValue) \(r.target)")
+            Task {
+                do {
+                    _ = try await store.create(payload)
+                } catch BackendClient.RuleError.duplicate {
+                    // Already blocked/limited — success from the user's view.
+                } catch {
+                    self.postLog("🧭 Coach rules: create failed for \(r.target): \(error)")
+                }
+            }
+        }
+        postLog("🧭 Coach rules: applying \(created.count) — \(created.joined(separator: ", "))")
     }
 
     /// Turn the user-confirmed plan sessions into real scheduled Time Blocks.

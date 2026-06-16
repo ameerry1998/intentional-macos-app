@@ -64,6 +64,12 @@ struct CoachChatView: View {
                     .padding(.bottom, 10)
             }
 
+            if let rules = chat.proposedRules {
+                rulesSection(rules)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 10)
+            }
+
             composer
                 .padding(.horizontal, 18)
                 .padding(.bottom, 16)
@@ -473,6 +479,113 @@ struct CoachChatView: View {
             return m == 0 ? "\(h)h" : "\(h)h \(m)m"
         }
         return "\(minutes)m"
+    }
+
+    // MARK: - Proposed block/limit rules
+    //
+    // Renders the coach's proposed rules as toggle-able confirm cards. Each card
+    // shows a checkbox, a treatment badge (🚫 Block / ⏳ Limit), the target, and
+    // the reason. "Apply N limits" creates real Rules (via RuleStore) for the
+    // checked rows only; "Not now" dismisses the cards without closing the chat.
+
+    private func rulesSection(_ rules: BackendClient.CoachProposedRules) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("BLOCK / LIMIT")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(focusedStart)
+                .tracking(1.2)
+
+            VStack(spacing: 6) {
+                ForEach(Array(rules.rules.enumerated()), id: \.offset) { idx, rule in
+                    ruleCard(index: idx, rule: rule)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button(action: {
+                    let ordered = rules.rules.enumerated()
+                        .filter { chat.selectedRules.contains($0.offset) }
+                        .map { $0.element }
+                    guard !ordered.isEmpty else { return }
+                    chat.onAcceptRules(ordered)
+                }) {
+                    Text("Apply \(chat.selectedRules.count) limit\(chat.selectedRules.count == 1 ? "" : "s") →")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(
+                            LinearGradient(colors: [focusedStart, focusedEnd],
+                                           startPoint: .leading, endPoint: .trailing)
+                        )
+                        .cornerRadius(10)
+                }
+                .buttonStyle(.plain)
+                .disabled(chat.selectedRules.isEmpty || chat.isAwaitingReply)
+                .opacity((chat.selectedRules.isEmpty || chat.isAwaitingReply) ? 0.5 : 1.0)
+
+                Button(action: {
+                    chat.proposedRules = nil
+                    chat.selectedRules = []
+                }) {
+                    Text("Not now")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(textSecondary)
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 12)
+                        .background(fieldBg)
+                        .cornerRadius(10)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func ruleCard(index: Int, rule: BackendClient.CoachProposedRule) -> some View {
+        let isChecked = chat.selectedRules.contains(index)
+        let isBlock = rule.treatment == "blocked"
+        return Button(action: {
+            if isChecked { chat.selectedRules.remove(index) }
+            else { chat.selectedRules.insert(index) }
+        }) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(isChecked ? focusedStart : textSecondary)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(isBlock ? "🚫 Block" : "⏳ Limit")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(textPrimary)
+                        Text(rule.target)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    if !rule.reason.isEmpty {
+                        Text(rule.reason)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(textSecondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(coachBubbleBg)
+            .cornerRadius(10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(isChecked ? focusedStart.opacity(0.4) : fieldBorder, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Composer

@@ -180,6 +180,11 @@ final class CoachChatData: ObservableObject {
     /// Indices (into `proposedPlan.sessions`) the user has checked. Defaults to
     /// all sessions when a plan arrives; "Add N sessions" creates only these.
     @Published var selectedSessions: Set<Int> = []
+    /// Non-nil once the coach proposes block/limit rules → rule-confirm cards.
+    @Published var proposedRules: BackendClient.CoachProposedRules? = nil
+    /// Indices (into `proposedRules.rules`) the user has checked. Defaults to
+    /// all rules when they arrive; "Apply N limits" creates only these.
+    @Published var selectedRules: Set<Int> = []
     /// Inline error line (e.g. "Couldn't reach your coach.") — cleared on send.
     @Published var errorText: String? = nil
     /// The composer's bound text.
@@ -200,6 +205,9 @@ final class CoachChatData: ObservableObject {
     /// User accepted a whole-day plan → create auto-starting scheduled blocks.
     /// Passed only the checked sessions, in start-time order.
     var onAcceptPlan: ([BackendClient.CoachPlanSession]) -> Void = { _ in }
+    /// User accepted proposed block/limit rules → create real Rules via
+    /// RuleStore. Passed only the checked rules, in display order.
+    var onAcceptRules: ([BackendClient.CoachProposedRule]) -> Void = { _ in }
     /// User tapped the history button → fetch the recent-chats list.
     var onLoadHistory: () -> Void = { }
     /// User picked a past chat from the history list → load + resume it.

@@ -2210,6 +2210,22 @@ class BackendClient {
         let sessions: [CoachPlanSession]
     }
 
+    /// One block/limit rule the coach proposes (e.g. "limit facebook"). The
+    /// user confirms a subset; each accepted one becomes a real `Rule` via
+    /// `RuleStore.create`. Tighten-only: `treatment` is "blocked" or "limited"
+    /// (the backend strips "allowed", and we drop anything else as a safety net).
+    struct CoachProposedRule {
+        let target: String
+        let targetKind: String   // "site" | "app"
+        let treatment: String    // "blocked" | "limited"
+        let reason: String
+    }
+
+    /// A set of block/limit rules the coach proposes in one turn.
+    struct CoachProposedRules {
+        let rules: [CoachProposedRule]
+    }
+
     /// POST /coach/chat — the "Plan it → chat" planning conversation. Send the
     /// full thread oldest-first (last entry is the newest user message); the
     /// backend (DeepSeek) replies and, once it has enough to commit to, returns
@@ -2218,7 +2234,7 @@ class BackendClient {
     /// Returns nil on ANY failure (non-200, parse error, offline, timeout) so
     /// the UI can show a gentle "couldn't reach coach" line inline. ~25s
     /// timeout (DeepSeek is slow on the first reasoning turn).
-    func coachChat(messages: [CoachChatTurn], chatId: String? = nil) async -> (reply: String, proposed: CoachProposedFocus?, plan: CoachProposedPlan?, chatId: String?)? {
+    func coachChat(messages: [CoachChatTurn], chatId: String? = nil) async -> (reply: String, proposed: CoachProposedFocus?, plan: CoachProposedPlan?, rules: CoachProposedRules?, chatId: String?)? {
         guard let url = URL(string: "\(baseURL)/coach/chat") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -2297,12 +2313,41 @@ class BackendClient {
                 }
             }
 
+            // Block/limit rules the coach proposes (e.g. "limit facebook").
+            // Tighten-only: keep "blocked"/"limited", drop anything else as a
+            // safety net (the backend already strips "allowed"). Drop malformed
+            // rows (empty target); if none survive, rules is nil.
+            var rules: CoachProposedRules? = nil
+            if let pr = json["proposed_rules"] as? [String: Any],
+               let rawRules = pr["rules"] as? [[String: Any]] {
+                var parsed: [CoachProposedRule] = []
+                for r in rawRules {
+                    let target = (r["target"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    guard !target.isEmpty else { continue }
+                    var kind = (r["target_kind"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "site"
+                    if kind != "site" && kind != "app" { kind = "site" }
+                    let treatment = (r["treatment"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+                    guard treatment == "blocked" || treatment == "limited" else { continue }
+                    let reason = (r["reason"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    parsed.append(CoachProposedRule(
+                        target: target, targetKind: kind,
+                        treatment: treatment, reason: reason))
+                }
+                if !parsed.isEmpty {
+                    rules = CoachProposedRules(rules: parsed)
+                }
+            }
+
             // The id of the saved thread — new if none was sent. Lets the next
             // turn continue the same conversation and lets us list/reopen it.
             let returnedChatId = (json["chat_id"] as? String)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
-            return (reply, proposed, plan, (returnedChatId?.isEmpty == false) ? returnedChatId : chatId)
+            return (reply, proposed, plan, rules, (returnedChatId?.isEmpty == false) ? returnedChatId : chatId)
         } catch {
             return nil
         }
