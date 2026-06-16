@@ -175,6 +175,11 @@ final class CoachChatData: ObservableObject {
     @Published var isAwaitingReply: Bool = false
     /// Non-nil once the coach proposes a concrete focus → inline Start button.
     @Published var proposed: BackendClient.CoachProposedFocus? = nil
+    /// Non-nil once the coach proposes a whole-day plan → session-card stack.
+    @Published var proposedPlan: BackendClient.CoachProposedPlan? = nil
+    /// Indices (into `proposedPlan.sessions`) the user has checked. Defaults to
+    /// all sessions when a plan arrives; "Add N sessions" creates only these.
+    @Published var selectedSessions: Set<Int> = []
     /// Inline error line (e.g. "Couldn't reach your coach.") — cleared on send.
     @Published var errorText: String? = nil
     /// The composer's bound text.
@@ -184,6 +189,9 @@ final class CoachChatData: ObservableObject {
     var onSend: (String) -> Void
     /// User accepted the proposed focus → create Daily Focus + start session.
     var onAcceptProposed: (BackendClient.CoachProposedFocus) -> Void
+    /// User accepted a whole-day plan → create auto-starting scheduled blocks.
+    /// Passed only the checked sessions, in start-time order.
+    var onAcceptPlan: ([BackendClient.CoachPlanSession]) -> Void = { _ in }
     /// User closed the chat.
     var onClose: () -> Void
 

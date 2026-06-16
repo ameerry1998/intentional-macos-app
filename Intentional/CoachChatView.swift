@@ -50,6 +50,12 @@ struct CoachChatView: View {
                     .padding(.bottom, 10)
             }
 
+            if let plan = chat.proposedPlan {
+                planSection(plan)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 10)
+            }
+
             composer
                 .padding(.horizontal, 18)
                 .padding(.bottom, 16)
@@ -203,6 +209,128 @@ struct CoachChatView: View {
             return "▶ Start: \(p.title) · target \(target)"
         }
         return "▶ Start: \(p.title)"
+    }
+
+    // MARK: - Proposed day plan
+    //
+    // Renders the whole-day plan as a stack of toggle-able session cards. The
+    // checkbox toggles membership in `chat.selectedSessions`. "Add N sessions"
+    // creates auto-starting scheduled blocks for the checked sessions only.
+    // (Per-card EDIT of times is a follow-up — checkbox accept/reject for now.)
+
+    private func planSection(_ plan: BackendClient.CoachProposedPlan) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("YOUR DAY")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(focusedStart)
+                .tracking(1.2)
+
+            VStack(spacing: 6) {
+                ForEach(Array(plan.sessions.enumerated()), id: \.offset) { idx, session in
+                    sessionCard(index: idx, session: session)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button(action: {
+                    let ordered = plan.sessions.enumerated()
+                        .filter { chat.selectedSessions.contains($0.offset) }
+                        .map { $0.element }
+                    guard !ordered.isEmpty else { return }
+                    chat.onAcceptPlan(ordered)
+                }) {
+                    Text("Add \(chat.selectedSessions.count) session\(chat.selectedSessions.count == 1 ? "" : "s") →")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(
+                            LinearGradient(colors: [focusedStart, focusedEnd],
+                                           startPoint: .leading, endPoint: .trailing)
+                        )
+                        .cornerRadius(10)
+                }
+                .buttonStyle(.plain)
+                .disabled(chat.selectedSessions.isEmpty || chat.isAwaitingReply)
+                .opacity((chat.selectedSessions.isEmpty || chat.isAwaitingReply) ? 0.5 : 1.0)
+
+                Button(action: {
+                    chat.proposedPlan = nil
+                    chat.selectedSessions = []
+                }) {
+                    Text("Not now")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(textSecondary)
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 12)
+                        .background(fieldBg)
+                        .cornerRadius(10)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func sessionCard(index: Int, session: BackendClient.CoachPlanSession) -> some View {
+        let isChecked = chat.selectedSessions.contains(index)
+        return Button(action: {
+            if isChecked { chat.selectedSessions.remove(index) }
+            else { chat.selectedSessions.insert(index) }
+        }) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(isChecked ? focusedStart : textSecondary)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(session.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(textPrimary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(timeRange(session) + " · " + durationLabel(session.durationMinutes))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(coachBubbleBg)
+            .cornerRadius(10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(isChecked ? focusedStart.opacity(0.4) : fieldBorder, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// "12:00 PM – 1:30 PM" computed from start + duration.
+    private func timeRange(_ s: BackendClient.CoachPlanSession) -> String {
+        let startTotal = s.startHour * 60 + s.startMinute
+        let endTotal = min(startTotal + s.durationMinutes, 23 * 60 + 59)
+        return clockLabel(minutesOfDay: startTotal) + " – " + clockLabel(minutesOfDay: endTotal)
+    }
+
+    /// 12-hour clock label, e.g. 14*60 → "2:00 PM".
+    private func clockLabel(minutesOfDay: Int) -> String {
+        let h24 = (minutesOfDay / 60) % 24
+        let m = minutesOfDay % 60
+        let period = h24 < 12 ? "AM" : "PM"
+        var h12 = h24 % 12
+        if h12 == 0 { h12 = 12 }
+        return String(format: "%d:%02d %@", h12, m, period)
+    }
+
+    private func durationLabel(_ minutes: Int) -> String {
+        if minutes >= 60 {
+            let h = minutes / 60
+            let m = minutes % 60
+            return m == 0 ? "\(h)h" : "\(h)h \(m)m"
+        }
+        return "\(minutes)m"
     }
 
     // MARK: - Composer

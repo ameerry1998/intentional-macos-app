@@ -2221,6 +2221,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 targetMinutes: proposed.targetMinutes > 0 ? proposed.targetMinutes : nil)
         }
 
+        // Accept the whole-day plan: create an auto-starting scheduled block per
+        // checked session, then dismiss the chat. The current/next block starts
+        // automatically via the existing onBlockChanged wiring. Report once.
+        chat.onAcceptPlan = { [weak self] sessions in
+            self?.focusMonitor?.deepWorkTimerController?.dismissCoachChat()
+            self?.createScheduledBlocksFromPlan(sessions)
+            if let id = decisionId {
+                self?.postCoachDecisionOutcome(id, "tapped_start")
+            }
+        }
+
         // Send: append the user turn + fire the next coachChat() turn.
         chat.onSend = { [weak self, weak chat] text in
             guard let chat = chat else { return }
@@ -2267,8 +2278,50 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 if let proposed = result.proposed {
                     chat.proposed = proposed
                 }
+                if let plan = result.plan {
+                    chat.proposedPlan = plan
+                    // Default: every session checked.
+                    chat.selectedSessions = Set(plan.sessions.indices)
+                }
             }
         }
+    }
+
+    /// Turn the user-confirmed plan sessions into real scheduled Time Blocks.
+    /// Each session's intentText becomes the block's `description` (drives AI
+    /// relevance scoring). Blocks are .focusHours. The existing
+    /// ScheduleManager.onBlockChanged wiring auto-starts the block whose time is
+    /// now (and starts future ones at their scheduled time) — no start logic here.
+    @MainActor
+    private func createScheduledBlocksFromPlan(_ sessions: [BackendClient.CoachPlanSession]) {
+        guard let sm = scheduleManager else {
+            postLog("🧭 Coach plan: schedule manager unavailable — cannot create blocks")
+            return
+        }
+        var created = 0
+        for s in sessions {
+            // Compute end = start + duration, carrying minutes; clamp ≤ 23:59.
+            let startTotal = s.startHour * 60 + s.startMinute
+            let endTotal = min(startTotal + s.durationMinutes, 23 * 60 + 59)
+            let endHour = endTotal / 60
+            let endMinute = endTotal % 60
+            let block = ScheduleManager.FocusBlock(
+                id: UUID().uuidString,
+                title: s.title,
+                description: s.intentText,   // carries the AI-scoring intent
+                startHour: s.startHour,
+                startMinute: s.startMinute,
+                endHour: endHour,
+                endMinute: endMinute,
+                blockType: .focusHours,
+                ignoreProfile: false,
+                intentionId: nil,
+                intensity: .focusHours)
+            sm.addBlock(block)
+            created += 1
+        }
+        mainWindowController?.pushScheduleUpdate()
+        postLog("🧭 Coach plan: created \(created) scheduled block(s) from confirmed day plan")
     }
 
     func startFocusSession(profileIds: [UUID], intention: String?, aiEnabled: Bool, triggeredByPuck: Bool) {
