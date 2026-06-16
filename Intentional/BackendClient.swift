@@ -2218,7 +2218,7 @@ class BackendClient {
     /// Returns nil on ANY failure (non-200, parse error, offline, timeout) so
     /// the UI can show a gentle "couldn't reach coach" line inline. ~25s
     /// timeout (DeepSeek is slow on the first reasoning turn).
-    func coachChat(messages: [CoachChatTurn]) async -> (reply: String, proposed: CoachProposedFocus?, plan: CoachProposedPlan?)? {
+    func coachChat(messages: [CoachChatTurn], chatId: String? = nil) async -> (reply: String, proposed: CoachProposedFocus?, plan: CoachProposedPlan?, chatId: String?)? {
         guard let url = URL(string: "\(baseURL)/coach/chat") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -2226,9 +2226,14 @@ class BackendClient {
         request.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
         request.timeoutInterval = 25
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "messages": messages.map { ["role": $0.role, "content": $0.content] }
         ]
+        // Continue an existing saved thread when we have its id; omit on the
+        // first turn so the backend mints a new chat_id and returns it.
+        if let chatId = chatId, !chatId.isEmpty {
+            body["chat_id"] = chatId
+        }
 
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -2292,7 +2297,77 @@ class BackendClient {
                 }
             }
 
-            return (reply, proposed, plan)
+            // The id of the saved thread — new if none was sent. Lets the next
+            // turn continue the same conversation and lets us list/reopen it.
+            let returnedChatId = (json["chat_id"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            return (reply, proposed, plan, (returnedChatId?.isEmpty == false) ? returnedChatId : chatId)
+        } catch {
+            return nil
+        }
+    }
+
+    /// A saved coach planning thread, as listed by GET /coach/chats.
+    struct CoachChatSummary {
+        let id: String
+        let title: String
+        let updatedAt: String
+    }
+
+    /// GET /coach/chats — recent saved planning threads, newest first.
+    /// Returns nil on any failure.
+    func listCoachChats() async -> [CoachChatSummary]? {
+        guard let url = URL(string: "\(baseURL)/coach/chats") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, isSuccess(http.statusCode),
+                  let json = parseJSON(data),
+                  let rawChats = json["chats"] as? [[String: Any]] else {
+                return nil
+            }
+            var chats: [CoachChatSummary] = []
+            for c in rawChats {
+                guard let id = (c["id"] as? String), !id.isEmpty else { continue }
+                let title = (c["title"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let updatedAt = (c["updated_at"] as? String) ?? ""
+                chats.append(CoachChatSummary(
+                    id: id,
+                    title: title.isEmpty ? "Planning chat" : title,
+                    updatedAt: updatedAt))
+            }
+            return chats
+        } catch {
+            return nil
+        }
+    }
+
+    /// GET /coach/chats/{id} — the full message thread of a saved chat,
+    /// oldest-first. Returns nil on any failure.
+    func getCoachChat(id: String) async -> [CoachChatTurn]? {
+        guard !id.isEmpty,
+              let url = URL(string: "\(baseURL)/coach/chats/\(id)") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, isSuccess(http.statusCode),
+                  let json = parseJSON(data),
+                  let rawMessages = json["messages"] as? [[String: Any]] else {
+                return nil
+            }
+            var turns: [CoachChatTurn] = []
+            for m in rawMessages {
+                guard let role = (m["role"] as? String),
+                      let content = (m["content"] as? String) else { continue }
+                turns.append(CoachChatTurn(role: role, content: content))
+            }
+            return turns
         } catch {
             return nil
         }

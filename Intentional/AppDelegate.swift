@@ -2240,6 +2240,41 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.runCoachChatTurn(chat)
         }
 
+        // History: lazily fetch the recent-chats list when the button is tapped.
+        chat.onLoadHistory = { [weak self, weak chat] in
+            Task { [weak self, weak chat] in
+                let chats = await self?.backendClient?.listCoachChats()
+                await MainActor.run {
+                    guard let chat = chat else { return }
+                    chat.recentChats = chats ?? []
+                }
+            }
+        }
+
+        // Resume: load a past thread and continue it. Replace the visible
+        // messages, adopt its id, and clear any in-flight proposal/error so the
+        // user starts clean on the reopened conversation.
+        chat.onResume = { [weak self, weak chat] id in
+            Task { [weak self, weak chat] in
+                let turns = await self?.backendClient?.getCoachChat(id: id)
+                await MainActor.run {
+                    guard let chat = chat else { return }
+                    chat.isShowingHistory = false
+                    guard let turns = turns, !turns.isEmpty else {
+                        chat.errorText = "Couldn't load that chat. Try again."
+                        return
+                    }
+                    chat.messages = turns
+                    chat.chatId = id
+                    chat.proposed = nil
+                    chat.proposedPlan = nil
+                    chat.selectedSessions = []
+                    chat.errorText = nil
+                    self?.postLog("🧭 Coach chat: resumed thread \(id) (\(turns.count) msgs)")
+                }
+            }
+        }
+
         if !trimmedSeed.isEmpty {
             chat.messages.append(.init(role: "user", content: trimmedSeed))
         }
@@ -2265,14 +2300,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func runCoachChatTurn(_ chat: CoachChatData) {
         chat.isAwaitingReply = true
         let thread = chat.messages
+        let threadId = chat.chatId
         Task { [weak self, weak chat] in
-            let result = await self?.backendClient?.coachChat(messages: thread)
+            let result = await self?.backendClient?.coachChat(messages: thread, chatId: threadId)
             await MainActor.run {
                 guard let chat = chat else { return }
                 chat.isAwaitingReply = false
                 guard let result = result else {
                     chat.errorText = "Couldn't reach your coach. Check your connection and try again."
                     return
+                }
+                // Capture (first turn) / confirm (later turns) the saved thread
+                // id so the conversation persists + continues.
+                if let id = result.chatId, !id.isEmpty {
+                    chat.chatId = id
                 }
                 chat.messages.append(.init(role: "coach", content: result.reply))
                 if let proposed = result.proposed {

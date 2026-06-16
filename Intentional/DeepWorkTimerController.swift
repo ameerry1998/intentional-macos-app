@@ -184,6 +184,14 @@ final class CoachChatData: ObservableObject {
     @Published var errorText: String? = nil
     /// The composer's bound text.
     @Published var draft: String = ""
+    /// The id of the saved backend thread. nil until the first turn returns it;
+    /// thereafter every turn sends it so the same conversation continues. Set
+    /// directly when reopening a past chat via the history list.
+    @Published var chatId: String? = nil
+    /// Recent saved chats, loaded lazily when the history button is tapped.
+    @Published var recentChats: [BackendClient.CoachChatSummary] = []
+    /// True while the history list is shown over the thread.
+    @Published var isShowingHistory: Bool = false
 
     /// User tapped send with non-empty `text` (already trimmed).
     var onSend: (String) -> Void
@@ -192,6 +200,10 @@ final class CoachChatData: ObservableObject {
     /// User accepted a whole-day plan → create auto-starting scheduled blocks.
     /// Passed only the checked sessions, in start-time order.
     var onAcceptPlan: ([BackendClient.CoachPlanSession]) -> Void = { _ in }
+    /// User tapped the history button → fetch the recent-chats list.
+    var onLoadHistory: () -> Void = { }
+    /// User picked a past chat from the history list → load + resume it.
+    var onResume: (String) -> Void = { _ in }
     /// User closed the chat.
     var onClose: () -> Void
 
