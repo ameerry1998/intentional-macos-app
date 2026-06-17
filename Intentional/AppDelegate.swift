@@ -2345,6 +2345,37 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     chat.proposedPlan = plan
                     // Default: every session checked.
                     chat.selectedSessions = Set(plan.sessions.indices)
+                    // Reset any edits/overlaps from a prior plan in this thread.
+                    chat.sessionEdits = [:]
+                    chat.overlapFlags = []
+                    chat.monthlyLinkConfirmed = nil
+                    chat.suggestedMonthlyGoalName = nil
+                    // multi_day: prefill the "why" + resolve the suggested
+                    // Monthly-goal name, then run the first overlap pass.
+                    if plan.horizon == .multiDay, let goal = plan.weeklyGoal {
+                        chat.weeklyGoalWhy = goal.why
+                        if let mgId = goal.suggestedMonthlyGoalId {
+                            Task { [weak self, weak chat] in
+                                let mg = await MonthlyGoalStore.shared.goal(id: mgId)
+                                await MainActor.run {
+                                    guard let chat = chat else { return }
+                                    if let mg = mg {
+                                        chat.suggestedMonthlyGoalName = mg.title
+                                        // Default to linking when we surfaced a
+                                        // resolvable suggestion (user can decline).
+                                        chat.monthlyLinkConfirmed = true
+                                    }
+                                    self?.recomputeCoachPlanOverlaps(chat)
+                                }
+                            }
+                        }
+                        self?.recomputeCoachPlanOverlaps(chat)
+                    }
+                    // Re-run overlaps after any time edit.
+                    chat.onSessionEdited = { [weak self, weak chat] in
+                        guard let chat = chat else { return }
+                        self?.recomputeCoachPlanOverlaps(chat)
+                    }
                 }
                 if let rules = result.rules {
                     chat.proposedRules = rules
@@ -2411,6 +2442,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         postLog("🧭 Coach rules: applying \(summaries.count) — \(summaries.joined(separator: ", "))")
         return summaries
+    }
+
+    /// Coach-Period-Plan overlap guard (Step 3): recompute which checked
+    /// sessions collide with an existing block or a bedtime band on the SAME
+    /// date, and publish the result so the UI flags them inline + disables the
+    /// create button. (Implemented in Step 3 — stub for now.)
+    @MainActor
+    func recomputeCoachPlanOverlaps(_ chat: CoachChatData) {
+        chat.overlapFlags = []
     }
 
     /// Turn the user-confirmed plan sessions into real scheduled Time Blocks.

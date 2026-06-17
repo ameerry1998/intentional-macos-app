@@ -367,6 +367,18 @@ struct CoachChatView: View {
     // (Per-card EDIT of times is a follow-up — checkbox accept/reject for now.)
 
     private func planSection(_ plan: BackendClient.CoachProposedPlan) -> some View {
+        Group {
+            if plan.horizon == .multiDay {
+                multiDayPlanSection(plan)
+            } else {
+                singleDayPlanSection(plan)
+            }
+        }
+    }
+
+    // MARK: single_day — the original compact day list (unchanged behavior).
+
+    private func singleDayPlanSection(_ plan: BackendClient.CoachProposedPlan) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("YOUR DAY")
                 .font(.system(size: 10, weight: .semibold))
@@ -374,20 +386,197 @@ struct CoachChatView: View {
                 .tracking(1.2)
 
             VStack(spacing: 6) {
-                ForEach(Array(plan.sessions.enumerated()), id: \.offset) { idx, session in
-                    sessionCard(index: idx, session: session)
+                ForEach(Array(plan.sessions.enumerated()), id: \.offset) { idx, _ in
+                    sessionCard(index: idx)
+                }
+            }
+
+            planFooter(plan)
+        }
+    }
+
+    // MARK: multi_day — Weekly-Goal header card + day-grouped editable sessions.
+
+    private func multiDayPlanSection(_ plan: BackendClient.CoachProposedPlan) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                if let goal = plan.weeklyGoal {
+                    weeklyGoalCard(goal)
+                }
+
+                // Group sessions by date, ordered by date then by start time.
+                let groups = dayGroups(plan)
+                ForEach(groups, id: \.0) { date, indices in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(dayHeader(date))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(focusedStart)
+                            .tracking(1.0)
+                        ForEach(indices, id: \.self) { idx in
+                            sessionCard(index: idx)
+                        }
+                    }
+                }
+
+                planFooter(plan)
+            }
+        }
+        .frame(maxHeight: 260)
+    }
+
+    /// Date → session indices, sorted by date asc then by effective start time.
+    private func dayGroups(_ plan: BackendClient.CoachProposedPlan) -> [(String, [Int])] {
+        var byDate: [String: [Int]] = [:]
+        for idx in plan.sessions.indices {
+            let s = chat.effectiveSession(idx) ?? plan.sessions[idx]
+            byDate[s.date, default: []].append(idx)
+        }
+        return byDate
+            .map { (date, idxs) in
+                let sorted = idxs.sorted {
+                    let a = chat.effectiveSession($0) ?? plan.sessions[$0]
+                    let b = chat.effectiveSession($1) ?? plan.sessions[$1]
+                    return (a.startHour * 60 + a.startMinute) < (b.startHour * 60 + b.startMinute)
+                }
+                return (date, sorted)
+            }
+            .sorted { $0.0 < $1.0 }
+    }
+
+    /// "Wed Jun 18" header from a yyyy-MM-dd string.
+    private func dayHeader(_ date: String) -> String {
+        let inFmt = DateFormatter()
+        inFmt.dateFormat = "yyyy-MM-dd"
+        inFmt.locale = Locale(identifier: "en_US_POSIX")
+        guard let d = inFmt.date(from: date) else { return date.uppercased() }
+        let out = DateFormatter()
+        out.dateFormat = "EEE MMM d"
+        return out.string(from: d).uppercased()
+    }
+
+    // MARK: Weekly-Goal header card
+
+    private func weeklyGoalCard(_ goal: BackendClient.CoachWeeklyGoal) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("WEEKLY GOAL")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(focusedStart)
+                .tracking(1.2)
+
+            HStack(alignment: .firstTextBaseline) {
+                Text(goal.title)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(textPrimary)
+                    .lineLimit(2)
+                Spacer(minLength: 8)
+                Text(targetHoursLabel(goal.targetHours))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(focusedStart)
+            }
+
+            // Monthly-goal link confirm (only when the backend suggested one
+            // AND we resolved its name from the cache).
+            if let name = chat.suggestedMonthlyGoalName {
+                HStack(spacing: 8) {
+                    Text("Link to “\(name)”?")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(textSecondary)
+                    Spacer(minLength: 4)
+                    linkChoiceButton(title: "Link", on: chat.monthlyLinkConfirmed == true) {
+                        chat.monthlyLinkConfirmed = true
+                    }
+                    linkChoiceButton(title: "No", on: chat.monthlyLinkConfirmed == false) {
+                        chat.monthlyLinkConfirmed = false
+                    }
+                }
+            }
+
+            // "Why does this matter?" — editable; prompts when empty.
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Why does this matter?")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(textSecondary)
+                TextField("e.g. the interview is Monday and I want the offer", text: $chat.weeklyGoalWhy)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundColor(textPrimary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .background(fieldBg)
+                    .cornerRadius(8)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(fieldBorder, lineWidth: 1)
+                    )
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(coachBubbleBg)
+        .cornerRadius(12)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(focusedStart.opacity(0.4), lineWidth: 1)
+        )
+    }
+
+    private func linkChoiceButton(title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(on ? .white : textSecondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(on ? focusedStart : fieldBg)
+                .cornerRadius(7)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func targetHoursLabel(_ hours: Double) -> String {
+        if hours == hours.rounded() { return "\(Int(hours))h target" }
+        return String(format: "%.1fh target", hours)
+    }
+
+    // MARK: Shared footer (running total + primary action)
+
+    private func planFooter(_ plan: BackendClient.CoachProposedPlan) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // Running total of CHECKED sessions (effective durations).
+            let totalMin = chat.selectedSessions.reduce(0) { acc, idx in
+                acc + ((chat.effectiveSession(idx)?.durationMinutes) ?? 0)
+            }
+            HStack {
+                Text("Total: \(durationLabel(totalMin))")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(textSecondary)
+                Spacer()
+                if !chat.overlapFlags.isEmpty {
+                    Text("Resolve overlaps to continue")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(distractedColor)
                 }
             }
 
             HStack(spacing: 8) {
+                let blocked = chat.selectedSessions.isEmpty
+                    || chat.isAwaitingReply
+                    || !chat.overlapFlags.isEmpty
                 Button(action: {
-                    let ordered = plan.sessions.enumerated()
-                        .filter { chat.selectedSessions.contains($0.offset) }
-                        .map { $0.element }
+                    guard !blocked else { return }
+                    let ordered = plan.sessions.indices
+                        .filter { chat.selectedSessions.contains($0) }
+                        .sorted {
+                            let a = chat.effectiveSession($0)!
+                            let b = chat.effectiveSession($1)!
+                            if a.date != b.date { return a.date < b.date }
+                            return (a.startHour * 60 + a.startMinute) < (b.startHour * 60 + b.startMinute)
+                        }
+                        .compactMap { chat.effectiveSession($0) }
                     guard !ordered.isEmpty else { return }
                     chat.onAcceptPlan(ordered)
                 }) {
-                    Text("Add \(chat.selectedSessions.count) session\(chat.selectedSessions.count == 1 ? "" : "s") →")
+                    Text(addButtonTitle(plan))
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -399,12 +588,14 @@ struct CoachChatView: View {
                         .cornerRadius(10)
                 }
                 .buttonStyle(.plain)
-                .disabled(chat.selectedSessions.isEmpty || chat.isAwaitingReply)
-                .opacity((chat.selectedSessions.isEmpty || chat.isAwaitingReply) ? 0.5 : 1.0)
+                .disabled(blocked)
+                .opacity(blocked ? 0.5 : 1.0)
 
                 Button(action: {
                     chat.proposedPlan = nil
                     chat.selectedSessions = []
+                    chat.sessionEdits = [:]
+                    chat.overlapFlags = []
                 }) {
                     Text("Not now")
                         .font(.system(size: 13, weight: .semibold))
@@ -419,40 +610,130 @@ struct CoachChatView: View {
         }
     }
 
-    private func sessionCard(index: Int, session: BackendClient.CoachPlanSession) -> some View {
-        let isChecked = chat.selectedSessions.contains(index)
-        return Button(action: {
-            if isChecked { chat.selectedSessions.remove(index) }
-            else { chat.selectedSessions.insert(index) }
-        }) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(isChecked ? focusedStart : textSecondary)
+    private func addButtonTitle(_ plan: BackendClient.CoachProposedPlan) -> String {
+        let n = chat.selectedSessions.count
+        let noun = n == 1 ? "session" : "sessions"
+        if plan.horizon == .multiDay {
+            return "Add \(n) \(noun) to my week →"
+        }
+        return "Add \(n) \(noun) →"
+    }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(session.title)
+    // MARK: Session card (checkbox + tap-to-edit time/duration)
+
+    private func sessionCard(index: Int) -> some View {
+        let session = chat.effectiveSession(index)
+        let isChecked = chat.selectedSessions.contains(index)
+        let overlaps = chat.overlapFlags.contains(index)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 10) {
+                Button(action: {
+                    if isChecked { chat.selectedSessions.remove(index) }
+                    else { chat.selectedSessions.insert(index) }
+                }) {
+                    Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(isChecked ? focusedStart : textSecondary)
+                }
+                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(session?.title ?? "")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(textPrimary)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    Text(timeRange(session) + " · " + durationLabel(session.durationMinutes))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(textSecondary)
+
+                    // Tap-to-edit time/duration: a compact stepper row.
+                    if let s = session {
+                        HStack(spacing: 8) {
+                            stepper(label: timeRange(s) + " · " + durationLabel(s.durationMinutes))
+                            timeStepperControls(index: index, session: s)
+                        }
+                        if overlaps {
+                            Text("Overlaps an existing block — adjust the time")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(distractedColor)
+                        }
+                    }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(coachBubbleBg)
-            .cornerRadius(10)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(isChecked ? focusedStart.opacity(0.4) : fieldBorder, lineWidth: 1)
-            )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(coachBubbleBg)
+        .cornerRadius(10)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(overlaps ? distractedColor.opacity(0.7)
+                        : (isChecked ? focusedStart.opacity(0.4) : fieldBorder),
+                        lineWidth: 1)
+        )
+    }
+
+    private func stepper(label: String) -> some View {
+        Text(label)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundColor(textSecondary)
+    }
+
+    /// −15 / +15 on start time and on duration. Mutates chat.sessionEdits and
+    /// calls the controller hook so AppDelegate re-runs the overlap check.
+    private func timeStepperControls(index: Int, session s: BackendClient.CoachPlanSession) -> some View {
+        HStack(spacing: 6) {
+            miniStep("−15m start") {
+                applyEdit(index, s) { e in
+                    var t = e.startHour * 60 + e.startMinute - 15
+                    if t < 0 { t = 0 }
+                    e.startHour = t / 60; e.startMinute = t % 60
+                }
+            }
+            miniStep("+15m start") {
+                applyEdit(index, s) { e in
+                    var t = e.startHour * 60 + e.startMinute + 15
+                    if t > 23 * 60 + 45 { t = 23 * 60 + 45 }
+                    e.startHour = t / 60; e.startMinute = t % 60
+                }
+            }
+            miniStep("−15m") {
+                applyEdit(index, s) { e in
+                    e.durationMinutes = max(5, e.durationMinutes - 15)
+                }
+            }
+            miniStep("+15m") {
+                applyEdit(index, s) { e in
+                    e.durationMinutes = min(600, e.durationMinutes + 15)
+                }
+            }
+        }
+    }
+
+    private func miniStep(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundColor(textSecondary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(fieldBg)
+                .cornerRadius(5)
         }
         .buttonStyle(.plain)
+    }
+
+    /// Seed an edit from the current effective values, mutate it, store it, and
+    /// notify the controller hook so overlaps re-run.
+    private func applyEdit(_ index: Int,
+                           _ s: BackendClient.CoachPlanSession,
+                           _ mutate: (inout CoachChatData.SessionEdit) -> Void) {
+        var edit = chat.sessionEdits[index]
+            ?? .init(startHour: s.startHour, startMinute: s.startMinute,
+                     durationMinutes: s.durationMinutes)
+        mutate(&edit)
+        chat.sessionEdits[index] = edit
+        chat.onSessionEdited?()
     }
 
     /// "12:00 PM – 1:30 PM" computed from start + duration.

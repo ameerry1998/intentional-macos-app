@@ -180,6 +180,52 @@ final class CoachChatData: ObservableObject {
     /// Indices (into `proposedPlan.sessions`) the user has checked. Defaults to
     /// all sessions when a plan arrives; "Add N sessions" creates only these.
     @Published var selectedSessions: Set<Int> = []
+
+    // MARK: - Coach-Period-Plan (2026-06-17): multi_day confirm state
+    //
+    // These only matter when `proposedPlan?.horizon == .multiDay`. They let the
+    // user edit each session's start time / duration, capture/edit the Weekly
+    // Goal "why", confirm-or-decline the suggested Monthly-goal link, and they
+    // hold the overlap flags that block creation.
+
+    /// Per-session time/duration overrides keyed by session index. Absent =
+    /// use the backend-proposed start/duration. Edits mutate this; the confirm
+    /// step reads the effective value via `effectiveSession(_:)`.
+    @Published var sessionEdits: [Int: SessionEdit] = [:]
+    /// Editable Weekly-Goal "why" (prefilled from `weekly_goal.why`; the user
+    /// can fill it when the coach didn't capture one).
+    @Published var weeklyGoalWhy: String = ""
+    /// Whether the user confirmed linking to the suggested Monthly goal.
+    /// nil = undecided (only matters when a suggestion exists). true = link.
+    @Published var monthlyLinkConfirmed: Bool? = nil
+    /// Resolved display name of the suggested Monthly goal (nil if none / not
+    /// found in cache). Set by AppDelegate when the plan arrives.
+    @Published var suggestedMonthlyGoalName: String? = nil
+    /// Session indices whose (edited) time overlaps an existing block or a
+    /// bedtime band on the same date. Non-empty → "Add" is disabled. Recomputed
+    /// by AppDelegate whenever a time edit lands.
+    @Published var overlapFlags: Set<Int> = []
+
+    /// A user override of a proposed session's schedule. Stored separately so
+    /// the original proposal stays intact for "reset".
+    struct SessionEdit: Equatable {
+        var startHour: Int
+        var startMinute: Int
+        var durationMinutes: Int
+    }
+
+    /// The effective start/duration for a session: the user's edit if present,
+    /// else the backend proposal. `date`/`title`/`intentText` are never edited.
+    func effectiveSession(_ index: Int) -> BackendClient.CoachPlanSession? {
+        guard let sessions = proposedPlan?.sessions,
+              sessions.indices.contains(index) else { return nil }
+        let base = sessions[index]
+        guard let e = sessionEdits[index] else { return base }
+        return BackendClient.CoachPlanSession(
+            title: base.title, intentText: base.intentText,
+            startHour: e.startHour, startMinute: e.startMinute,
+            durationMinutes: e.durationMinutes, date: base.date)
+    }
     /// Non-nil once the coach proposes block/limit rules → rule-confirm cards.
     @Published var proposedRules: BackendClient.CoachProposedRules? = nil
     /// Indices (into `proposedRules.rules`) the user has checked. Defaults to
@@ -203,8 +249,13 @@ final class CoachChatData: ObservableObject {
     /// User accepted the proposed focus → create Daily Focus + start session.
     var onAcceptProposed: (BackendClient.CoachProposedFocus) -> Void
     /// User accepted a whole-day plan → create auto-starting scheduled blocks.
-    /// Passed only the checked sessions, in start-time order.
+    /// Passed only the checked sessions, in start-time order (or date+time order
+    /// for multi_day). For multi_day the goal/why/link come from the published
+    /// fields above (`weeklyGoalWhy`, `monthlyLinkConfirmed`).
     var onAcceptPlan: ([BackendClient.CoachPlanSession]) -> Void = { _ in }
+    /// Fired after a session's time/duration edit lands → AppDelegate re-runs
+    /// the overlap check and republishes `overlapFlags`.
+    var onSessionEdited: (() -> Void)? = nil
     /// User accepted proposed block/limit rules → create real Rules via
     /// RuleStore. Passed only the checked rules, in display order.
     var onAcceptRules: ([BackendClient.CoachProposedRule]) -> Void = { _ in }
