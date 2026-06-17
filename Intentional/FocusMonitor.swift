@@ -55,6 +55,15 @@ class FocusMonitor {
     /// Guards against showing the start ritual repeatedly for the same block
     private var lastRitualShownForBlockId: String?
 
+    /// Coach-Period-Plan (Slice C): when the user starts a block via the
+    /// ask-to-start PROMPT (DeepWorkTimerController.startPrompt), the prompt is
+    /// the start ceremony — suppress the legacy start-ritual pill that
+    /// onBlockChanged would otherwise show right after activation fans out.
+    /// Reuses the existing skipNextRitual one-shot.
+    func suppressNextStartRitual() {
+        skipNextRitual = true
+    }
+
     // MARK: - Onboarding Tooltips (one-time explanations)
 
     private enum OnboardingTooltip: String {

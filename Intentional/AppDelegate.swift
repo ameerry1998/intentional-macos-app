@@ -2662,6 +2662,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             blockTitle: block.title,
             onStart: { [weak self] in
                 guard let self = self else { return }
+                // The prompt WAS the start ceremony — suppress the legacy
+                // start-ritual pill that activation would otherwise fan out to.
+                self.focusMonitor?.suppressNextStartRitual()
                 self.focusMonitor?.deepWorkTimerController?.dismiss()
                 self.activateScheduledFocusSession(block: block)
             },
