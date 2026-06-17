@@ -2201,13 +2201,47 @@ class BackendClient {
         let startHour: Int
         let startMinute: Int
         let durationMinutes: Int
+        /// "yyyy-MM-dd" — the day this session lands on. For a single_day plan
+        /// the backend may omit it (= today); we default to today on parse so
+        /// older single_day payloads stay back-compat.
+        let date: String
     }
 
-    /// A whole-day plan the coach proposes (Feature 1, plan-my-day). The user
-    /// confirms a subset of sessions, each of which becomes an auto-starting
-    /// scheduled Time Block.
+    /// Coach-Period-Plan (2026-06-17): the planning *horizon* the coach
+    /// committed to. `single_day` → today's Daily-Focus / today's-blocks path.
+    /// `multi_day` → a real Weekly Goal (Intention) + dated blocks across days.
+    enum CoachPlanHorizon: String {
+        case singleDay = "single_day"
+        case multiDay = "multi_day"
+    }
+
+    /// The Weekly Goal block the coach proposes alongside a `multi_day` plan.
+    /// Present ONLY when `horizon == .multiDay`. Drives a create-or-update of
+    /// an Intention (Weekly Goal) on confirm.
+    struct CoachWeeklyGoal {
+        let title: String
+        let targetHours: Double
+        /// The user's "why" in their own words (≤200). May be empty → the
+        /// confirm UI prompts the user to fill it.
+        let why: String
+        /// "yyyy-MM-dd" deadline the user mentioned, or nil. Stored (no
+        /// backend column yet — stashed in outcome + local cache) for Spec 4.
+        let deadline: String?
+        /// A Monthly Goal the backend suggests linking to; resolved against the
+        /// monthly-goal cache and confirmed/declined by the user. nil = no
+        /// suggestion.
+        let suggestedMonthlyGoalId: UUID?
+    }
+
+    /// A plan the coach proposes (plan-my-day / plan-my-week). `horizon` is the
+    /// single switch that drives the confirm surface, what goal gets created,
+    /// and the accountability framing. `weeklyGoal` is present only for
+    /// multi_day. The user confirms a subset of sessions; each becomes a dated
+    /// Time Block.
     struct CoachProposedPlan {
+        let horizon: CoachPlanHorizon
         let sessions: [CoachPlanSession]
+        let weeklyGoal: CoachWeeklyGoal?
     }
 
     /// One block/limit rule the coach proposes (e.g. "limit facebook"). The
@@ -2288,6 +2322,19 @@ class BackendClient {
             var plan: CoachProposedPlan? = nil
             if let pp = json["proposed_plan"] as? [String: Any],
                let rawSessions = pp["sessions"] as? [[String: Any]] {
+                // Today (yyyy-MM-dd, user's local zone) — the default day for a
+                // single_day plan whose sessions omit `date`.
+                let dayFmt = DateFormatter()
+                dayFmt.dateFormat = "yyyy-MM-dd"
+                dayFmt.timeZone = TimeZone.current
+                dayFmt.locale = Locale(identifier: "en_US_POSIX")
+                let todayStr = dayFmt.string(from: Date())
+
+                // horizon drives the whole confirm/create pipeline. Default to
+                // single_day when missing/unknown so old payloads stay safe.
+                let horizon = CoachPlanHorizon(
+                    rawValue: (pp["horizon"] as? String) ?? "") ?? .singleDay
+
                 var sessions: [CoachPlanSession] = []
                 for s in rawSessions {
                     let title = (s["title"] as? String)?
@@ -2305,15 +2352,55 @@ class BackendClient {
                     let duration = s["duration_minutes"] as? Int ?? 0
                     guard (5...600).contains(duration) else { continue }
                     guard !title.isEmpty else { continue }
+                    // date: validate yyyy-MM-dd shape; absent/invalid → today.
+                    let rawDate = (s["date"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let date = (dayFmt.date(from: rawDate) != nil) ? rawDate : todayStr
                     sessions.append(CoachPlanSession(
                         title: title,
                         intentText: intentText.isEmpty ? title : intentText,
                         startHour: sh,
                         startMinute: sm,
-                        durationMinutes: duration))
+                        durationMinutes: duration,
+                        date: date))
                 }
+
+                // weekly_goal — present only on multi_day. Parsed defensively;
+                // a malformed/missing target → no weekly goal (the multi_day
+                // confirm UI then has nothing durable to create, which the
+                // caller can decide to fall back from).
+                var weeklyGoal: CoachWeeklyGoal? = nil
+                if horizon == .multiDay,
+                   let wg = pp["weekly_goal"] as? [String: Any] {
+                    let wgTitle = (wg["title"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    // target_hours may arrive as Int or Double.
+                    let target: Double = {
+                        if let d = wg["target_hours"] as? Double { return d }
+                        if let i = wg["target_hours"] as? Int { return Double(i) }
+                        return 0
+                    }()
+                    let why = (wg["why"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let rawDeadline = (wg["deadline"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let deadline: String? =
+                        (dayFmt.date(from: rawDeadline) != nil) ? rawDeadline : nil
+                    let monthlyId: UUID? = (wg["suggested_monthly_goal_id"] as? String)
+                        .flatMap { UUID(uuidString: $0) }
+                    if !wgTitle.isEmpty, (1...80).contains(target) {
+                        weeklyGoal = CoachWeeklyGoal(
+                            title: String(wgTitle.prefix(60)),
+                            targetHours: target,
+                            why: String(why.prefix(200)),
+                            deadline: deadline,
+                            suggestedMonthlyGoalId: monthlyId)
+                    }
+                }
+
                 if !sessions.isEmpty {
-                    plan = CoachProposedPlan(sessions: sessions)
+                    plan = CoachProposedPlan(
+                        horizon: horizon, sessions: sessions, weeklyGoal: weeklyGoal)
                 }
             }
 
