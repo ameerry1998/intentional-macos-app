@@ -630,6 +630,9 @@ struct CoachChatView: View {
                 Button(action: {
                     if isChecked { chat.selectedSessions.remove(index) }
                     else { chat.selectedSessions.insert(index) }
+                    // Re-run the overlap pass: it only flags CHECKED sessions,
+                    // so toggling changes the set.
+                    chat.onSessionEdited?()
                 }) {
                     Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 16, weight: .medium))

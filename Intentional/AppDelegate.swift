@@ -2444,13 +2444,104 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return summaries
     }
 
-    /// Coach-Period-Plan overlap guard (Step 3): recompute which checked
-    /// sessions collide with an existing block or a bedtime band on the SAME
-    /// date, and publish the result so the UI flags them inline + disables the
-    /// create button. (Implemented in Step 3 — stub for now.)
+    /// Coach-Period-Plan overlap guard: recompute which CHECKED sessions
+    /// collide on the SAME date, and publish them so the UI flags them inline
+    /// and disables create until resolved. Three collision sources:
+    ///   1. another checked session in this plan on the same date (intra-plan),
+    ///   2. an existing scheduled block on that date (only the TODAY date has
+    ///      local blocks — future-date schedules aren't held locally, so we
+    ///      can't check them; that's an honest limitation),
+    ///   3. the bedtime band for that date (active-day + midnight-crossover aware).
+    /// A session is [startMin, endMin) on its date; sessions never cross
+    /// midnight (clamped ≤ 23:59), so a single interval suffices.
     @MainActor
     func recomputeCoachPlanOverlaps(_ chat: CoachChatData) {
-        chat.overlapFlags = []
+        guard let plan = chat.proposedPlan else { chat.overlapFlags = []; return }
+
+        // Materialize each CHECKED session as (date, start, end).
+        struct Span { let date: String; let start: Int; let end: Int }
+        var spans: [Int: Span] = [:]
+        for idx in plan.sessions.indices where chat.selectedSessions.contains(idx) {
+            guard let s = chat.effectiveSession(idx) else { continue }
+            let start = s.startHour * 60 + s.startMinute
+            let end = min(start + s.durationMinutes, 23 * 60 + 59)
+            spans[idx] = Span(date: s.date, start: start, end: end)
+        }
+
+        func intervalsOverlap(_ aS: Int, _ aE: Int, _ bS: Int, _ bE: Int) -> Bool {
+            return aS < bE && bS < aE
+        }
+
+        // Existing blocks for a date (today only — see doc comment).
+        let scheduleByDate: (String) -> [ScheduleManager.FocusBlock] = { [weak self] date in
+            self?.scheduleManager?.getScheduleForDate(date)?.blocks ?? []
+        }
+
+        // Bedtime bands [start,end) on a given date, active-day aware. Returns
+        // up to two intervals because a midnight-crossing band shows on a date
+        // both as the evening tail (start..1440) and the morning head (0..wake)
+        // depending on whether that date is the window's start day or the day
+        // after. We compute both contributions for the date.
+        let bedtimeBands: (String) -> [(Int, Int)] = { [weak self] date in
+            guard let settings = self?.bedtimeEnforcer?.currentSettings,
+                  settings.enabled else { return [] }
+            let df = DateFormatter()
+            df.dateFormat = "yyyy-MM-dd"
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.timeZone = TimeZone.current
+            guard let day = df.date(from: date) else { return [] }
+            let cal = Calendar.current
+            let startMin = settings.bedtimeStart.minutesSinceMidnight
+            let endMin = settings.wakeTime.minutesSinceMidnight
+            // weekday: Calendar 1=Sun..7=Sat → our 0=Sun..6=Sat.
+            let wd = cal.component(.weekday, from: day) - 1
+            let yesterdayWd = (wd + 6) % 7
+            var bands: [(Int, Int)] = []
+            if startMin > endMin {
+                // Midnight-crossing band, e.g. 23:00→07:00.
+                // Evening tail belongs to THIS date if it's an active start day.
+                if settings.activeDays.contains(wd) {
+                    bands.append((startMin, 24 * 60))
+                }
+                // Morning head belongs to THIS date if YESTERDAY was an active
+                // start day (the window started last night).
+                if settings.activeDays.contains(yesterdayWd) {
+                    bands.append((0, endMin))
+                }
+            } else if startMin < endMin {
+                // Same-day band, e.g. 13:00→14:00 nap window.
+                if settings.activeDays.contains(wd) {
+                    bands.append((startMin, endMin))
+                }
+            }
+            return bands
+        }
+
+        var flags: Set<Int> = []
+        let indices = Array(spans.keys)
+        for i in indices {
+            guard let a = spans[i] else { continue }
+            // 1. intra-plan vs other checked sessions on the same date.
+            for j in indices where j != i {
+                guard let b = spans[j], b.date == a.date else { continue }
+                if intervalsOverlap(a.start, a.end, b.start, b.end) {
+                    flags.insert(i); flags.insert(j)
+                }
+            }
+            // 2. existing scheduled blocks on the same date.
+            for blk in scheduleByDate(a.date) {
+                if intervalsOverlap(a.start, a.end, blk.startMinutes, blk.endMinutes) {
+                    flags.insert(i)
+                }
+            }
+            // 3. bedtime bands on the same date.
+            for (bs, be) in bedtimeBands(a.date) {
+                if intervalsOverlap(a.start, a.end, bs, be) {
+                    flags.insert(i)
+                }
+            }
+        }
+        chat.overlapFlags = flags
     }
 
     /// Turn the user-confirmed plan sessions into real scheduled Time Blocks.
