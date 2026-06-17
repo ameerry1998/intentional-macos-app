@@ -84,4 +84,62 @@ enum SessionFocusScore {
         guard total >= minimumSamples else { return nil }
         return Double(relevant) / Double(total)
     }
+
+    // MARK: - Focus-weighted hour credit (Coach Period-Plan, Slice D, June 2026)
+    //
+    // Spec (`2026-06-17-coach-period-plan-design.md` → "Mac — focus-weighted hour
+    // counting"): credit hours toward a Weekly Goal's target as
+    //   Σ(session_minutes × focus_score)
+    // over the goal's linked sessions in its week. A 2h session at 50% focus
+    // credits 1h. `focus_score` is a 0.0–1.0 fraction (the value
+    // `compute(...)` returns and the Mac sends on stop), so the math is just a
+    // weighted sum of durations — no rescaling.
+    //
+    // The caller passes the goal's own sessions (already linked to the goal —
+    // they come from `GET /intentions/{id}/sessions`), so no per-session
+    // intention check is needed here. We only window them to the goal's week.
+
+    /// Inclusive-start / exclusive-end week window for an ISO Monday date
+    /// (e.g. "2026-06-15"). Returns nil if the string isn't a parseable date.
+    /// Boundaries are computed in the current calendar (local time) so a
+    /// session started "this week" by the user's clock counts this week.
+    static func weekWindow(isoMonday: String) -> (start: Date, end: Date)? {
+        let df = DateFormatter()
+        df.calendar = Calendar(identifier: .gregorian)
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = TimeZone.current
+        df.dateFormat = "yyyy-MM-dd"
+        guard let monday = df.date(from: isoMonday) else { return nil }
+        let start = Calendar.current.startOfDay(for: monday)
+        guard let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return nil }
+        return (start, end)
+    }
+
+    /// Focus-weighted hours credited toward a Weekly Goal's target, summed over
+    /// `sessions` that started within `[window.start, window.end)`. Each session
+    /// contributes `(durationSeconds / 3600) * focusScore`. Sessions missing a
+    /// duration or a focus score contribute 0 (honest: no fabricated credit).
+    /// When `window` is nil, all supplied sessions count (unscheduled goal).
+    static func focusWeightedHours(sessions: [GoalSession],
+                                   window: (start: Date, end: Date)?) -> Double {
+        var hours = 0.0
+        for s in sessions {
+            if let w = window {
+                guard s.startedAt >= w.start && s.startedAt < w.end else { continue }
+            }
+            guard let secs = s.durationSeconds, secs > 0,
+                  let score = s.focusScore else { continue }
+            // focusScore is a 0.0–1.0 fraction; clamp defensively.
+            let frac = max(0.0, min(1.0, score))
+            hours += (Double(secs) / 3600.0) * frac
+        }
+        return hours
+    }
+
+    /// Convenience: focus-weighted hours for a goal identified by its ISO-Monday
+    /// `weekOf` (nil = unscheduled → all sessions count).
+    static func focusWeightedHours(sessions: [GoalSession], weekOf: String?) -> Double {
+        let window = weekOf.flatMap { weekWindow(isoMonday: $0) }
+        return focusWeightedHours(sessions: sessions, window: window)
+    }
 }

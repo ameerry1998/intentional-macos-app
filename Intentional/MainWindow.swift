@@ -3216,20 +3216,42 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
 
             // Then fan out a hours_done request per goal that has a week_of.
             // Fire-and-forget — each result patches the cache via _intentionUpdated.
+            //
+            // Coach Period-Plan Slice D (2026-06-17): alongside the raw scheduled
+            // hours_done, compute focus-WEIGHTED hours credited toward the goal's
+            // target — Σ(session_minutes × focus_score) over the goal's sessions
+            // in its week (SessionFocusScore.focusWeightedHours). Surfaced as
+            // "X focused of N". We reuse GET /intentions/{id}/sessions (the same
+            // payload the goal editor already pulls) so no new endpoint is needed.
             guard let backend = appDelegate?.backendClient else { return }
-            await withTaskGroup(of: (UUID, Double?).self) { group in
+            await withTaskGroup(of: (UUID, Double?, Double?).self) { group in
                 for i in intentions {
-                    guard i.weekOf != nil else { continue }
+                    guard let weekOf = i.weekOf else { continue }
                     group.addTask {
-                        let h = await backend.getIntentionHoursDone(id: i.id, week: i.weekOf)
-                        return (i.id, h)
+                        async let rawHours = backend.getIntentionHoursDone(id: i.id, week: weekOf)
+                        async let liveSessions = backend.getIntentionSessions(id: i.id, limit: 50)
+                        let h = await rawHours
+                        // Prefer the live session payload; fall back to the local
+                        // cache so the focused total still renders offline.
+                        let sessions = await liveSessions ?? GoalSessionHistoryCache.load(intentionId: i.id)
+                        if let sessions = sessions {
+                            GoalSessionHistoryCache.save(intentionId: i.id, sessions: sessions)
+                        }
+                        let focusHours = sessions.map {
+                            SessionFocusScore.focusWeightedHours(sessions: $0, weekOf: weekOf)
+                        }
+                        return (i.id, h, focusHours)
                     }
                 }
-                for await (id, hours) in group {
-                    guard let h = hours else { continue }
+                for await (id, hours, focusHours) in group {
                     await MainActor.run {
-                        // Surface the live total via a small JS patch so cards re-render.
-                        self.callJS("window._intentionHoursDoneResult && window._intentionHoursDoneResult({ id: '\(id.uuidString)', hours_done: \(h) })")
+                        // Surface the live totals via a small JS patch so cards re-render.
+                        if let h = hours {
+                            self.callJS("window._intentionHoursDoneResult && window._intentionHoursDoneResult({ id: '\(id.uuidString)', hours_done: \(h) })")
+                        }
+                        if let fh = focusHours {
+                            self.callJS("window._intentionFocusHoursResult && window._intentionFocusHoursResult({ id: '\(id.uuidString)', focus_hours: \(fh) })")
+                        }
                     }
                 }
             }
