@@ -39,13 +39,18 @@ final class FocusModeController {
         let floorMinutes: Int?     // 25-min minimum commitment; nil = no floor
         let dailyFocusId: UUID?    // backend daily_focus row id (best-effort sync)
         let label: String?         // short user-facing session label
+        /// Dated-Blocks (Bug #8, 2026-06-17): the scheduled block's END time for a
+        /// schedule-sourced session. Drives the synthetic backing block's end
+        /// (kills the old hard-coded 23:59) + the one-shot local deactivate timer.
+        /// nil for manual / puck / open-ended sessions (unchanged behavior).
+        let scheduledEndAt: Date?
 
         /// When the floor commitment is met; nil when no floor was declared.
         var floorEndsAt: Date? { floorMinutes.map { startedAt.addingTimeInterval(TimeInterval($0 * 60)) } }
 
         init(id: UUID, startedAt: Date, intention: String?, intentionId: UUID? = nil,
              source: ActivationSource, floorMinutes: Int? = nil,
-             dailyFocusId: UUID? = nil, label: String? = nil) {
+             dailyFocusId: UUID? = nil, label: String? = nil, scheduledEndAt: Date? = nil) {
             self.id = id
             self.startedAt = startedAt
             self.intention = intention
@@ -54,6 +59,7 @@ final class FocusModeController {
             self.floorMinutes = floorMinutes
             self.dailyFocusId = dailyFocusId
             self.label = label
+            self.scheduledEndAt = scheduledEndAt
         }
     }
 
@@ -112,11 +118,14 @@ final class FocusModeController {
         let periodFloorMinutes: Int?
         let periodDailyFocusId: String?
         let periodLabel: String?
+        // schemaVersion=4 (Dated-Blocks Bug #8). Optional — older blobs decode with nil.
+        let periodScheduledEndAt: Date?
     }
     /// schemaVersion=2 added periodIntentionId (Spec 1); schemaVersion=3 added
-    /// floorMinutes/dailyFocusId/label (Daily Focus C1). Older blobs decode
-    /// fine because every added field is optional and decoded tolerantly.
-    private static let persistenceSchemaVersion = 3
+    /// floorMinutes/dailyFocusId/label (Daily Focus C1); schemaVersion=4 added
+    /// scheduledEndAt (Dated-Blocks Bug #8). Older blobs decode fine because
+    /// every added field is optional and decoded tolerantly.
+    private static let persistenceSchemaVersion = 4
 
     /// Per-instance resolved path (default production path, or the test-seam
     /// directory passed to init). nil if Application Support is unreachable.
@@ -174,7 +183,8 @@ final class FocusModeController {
                 source: source,
                 floorMinutes: persisted.periodFloorMinutes,
                 dailyFocusId: persisted.periodDailyFocusId.flatMap(UUID.init),
-                label: persisted.periodLabel
+                label: persisted.periodLabel,
+                scheduledEndAt: persisted.periodScheduledEndAt
             )
         }
     }
@@ -191,7 +201,8 @@ final class FocusModeController {
             periodSourceRaw: currentPeriod?.source.rawValue,
             periodFloorMinutes: currentPeriod?.floorMinutes,
             periodDailyFocusId: currentPeriod?.dailyFocusId?.uuidString,
-            periodLabel: currentPeriod?.label
+            periodLabel: currentPeriod?.label,
+            periodScheduledEndAt: currentPeriod?.scheduledEndAt
         )
         if let data = try? Self.persistenceEncoder.encode(persisted) {
             try? data.write(to: path, options: .atomic)
@@ -205,7 +216,8 @@ final class FocusModeController {
     /// the intention changes (e.g., Deep Work A → Deep Work B with same .focus state)
     /// so downstream consumers (cache clear, focusMonitor re-eval) still run.
     func activate(intention: String?, intentionId: UUID? = nil, source: ActivationSource,
-                  floorMinutes: Int? = nil, dailyFocusId: UUID? = nil, label: String? = nil) {
+                  floorMinutes: Int? = nil, dailyFocusId: UUID? = nil, label: String? = nil,
+                  scheduledEndAt: Date? = nil) {
         let old = state
         if state == .focus {
             // Already on; refresh metadata. Notify only if intention actually
@@ -227,7 +239,8 @@ final class FocusModeController {
                 source: existing.source,
                 floorMinutes: floorMinutes ?? existing.floorMinutes,
                 dailyFocusId: dailyFocusId ?? existing.dailyFocusId,
-                label: label ?? existing.label
+                label: label ?? existing.label,
+                scheduledEndAt: scheduledEndAt ?? existing.scheduledEndAt
             )
             if intentionChanged {
                 notify(old: old, new: state, period: currentPeriod)
@@ -248,7 +261,8 @@ final class FocusModeController {
             source: source,
             floorMinutes: floorMinutes,
             dailyFocusId: dailyFocusId,
-            label: label
+            label: label,
+            scheduledEndAt: scheduledEndAt
         )
         state = .focus
         currentPeriod = period
@@ -312,12 +326,18 @@ final class FocusModeController {
 
         // Spec 1 / sessions-vs-schedule guard: a `.schedule` deactivation fires
         // every 60s when ScheduleManager pulls /time_blocks and finds 0 blocks.
-        // For Spec 1 manual sessions the session is canonical in /focus/active
+        // For Spec 1 MANUAL sessions the session is canonical in /focus/active
         // — not in /time_blocks — so 0 blocks is expected and does not mean the
-        // session ended. Refuse the deactivation; the poller / WS will issue a
+        // session ended. Refuse that deactivation; the poller / WS will issue a
         // .crossDevice/.puck deactivation when the session actually stops.
-        if source == .schedule, isBackendSessionActive?() == true {
-            print("⚠️ FocusModeController: refusing .schedule deactivation — backend session still active")
+        //
+        // Bug #8 (2026-06-17): scope the guard to MANUAL-sourced periods. A
+        // schedule-sourced session's own block-end deactivate timer fires with
+        // source == .schedule and MUST be honored — that's the whole point of the
+        // local one-shot end (so a late backend/cron doesn't run it to midnight).
+        // We still refuse when the live period is manual (the original case).
+        if source == .schedule, currentPeriod?.source == .manual, isBackendSessionActive?() == true {
+            print("⚠️ FocusModeController: refusing .schedule deactivation — manual backend session still active")
             return
         }
 

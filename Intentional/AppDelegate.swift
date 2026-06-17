@@ -50,6 +50,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Active Snooze-15 timers keyed by block id (one-shot). Re-evaluates the
     /// policy for the same block when it fires.
     private var snoozedScheduledBlockTimers: [String: Timer] = [:]
+    /// Bug #8 (2026-06-17): one-shot local timer that ends a schedule-sourced
+    /// session at its block's end time, so the session doesn't run to midnight /
+    /// 12h if the backend cron is late or never fires. Keyed by block id so a
+    /// new scheduled block supersedes the prior one's pending end.
+    private var scheduledBlockEndTimers: [String: Timer] = [:]
     /// Seconds of input-inactivity below which we treat the user as "active at
     /// the computer right now" for the gentle auto-start decision.
     private static let blockStartActiveThresholdSeconds: TimeInterval = 60
@@ -929,6 +934,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             if new == .off {
                 self.switchCoordinator?.reset()
                 self.applyAlwaysActiveProfiles()
+                // Bug #8: a session ended (any path) — cancel any pending
+                // scheduled-block-end timers so a stale one can't fire later.
+                self.scheduledBlockEndTimers.values.forEach { $0.invalidate() }
+                self.scheduledBlockEndTimers.removeAll()
                 // Session over — drop per-goal enforcement so free time isn't
                 // policed by the last goal's lists.
                 self.focusMonitor?.projectEnforcement = nil
@@ -2611,9 +2620,61 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// prompt's "Start" both reach it identically.
     @MainActor
     private func activateScheduledFocusSession(block: ScheduleManager.FocusBlock?) {
+        // Bug #8 (2026-06-17): compute the block's END as today (local) at
+        // endHour:endMinute so the session ends at the block end, not midnight.
+        let scheduledEndAt = block.flatMap { scheduledEndDate(for: $0) }
         focusModeController?.activate(intention: block?.title,
                                       intentionId: block?.intentionId,
-                                      source: .schedule)
+                                      source: .schedule,
+                                      scheduledEndAt: scheduledEndAt)
+        if let block = block, let endAt = scheduledEndAt {
+            armScheduledBlockEndTimer(block: block, endAt: endAt)
+        }
+    }
+
+    /// Bug #8 (2026-06-17): today's date at the block's local end time. Returns
+    /// nil only if the calendar math fails (it shouldn't for valid 0–23 / 0–59).
+    @MainActor
+    private func scheduledEndDate(for block: ScheduleManager.FocusBlock) -> Date? {
+        let cal = Calendar.current
+        return cal.date(bySettingHour: block.endHour,
+                        minute: block.endMinute,
+                        second: 0,
+                        of: Date())
+    }
+
+    /// Bug #8 (2026-06-17): arm a one-shot local timer that deactivates the
+    /// session at the block's end time. Guarantees the scheduled session ends
+    /// locally even if the backend cron / poller is late. Fires only if the same
+    /// block is still the current scheduled session AND we're still in .focus.
+    @MainActor
+    private func armScheduledBlockEndTimer(block: ScheduleManager.FocusBlock, endAt: Date) {
+        scheduledBlockEndTimers[block.id]?.invalidate()
+        let interval = endAt.timeIntervalSinceNow
+        guard interval > 0 else {
+            // End already passed (e.g. activated after the block end) — end now.
+            postLog("⏯️ Scheduled block \"\(block.title)\" end already passed — deactivating now")
+            focusModeController?.deactivate(source: .schedule)
+            return
+        }
+        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.scheduledBlockEndTimers[block.id] = nil
+                // Only end if THIS scheduled session is still the live one.
+                guard self.focusModeController?.state == .focus,
+                      self.focusModeController?.currentPeriod?.source == .schedule,
+                      self.focusModeController?.currentPeriod?.intentionId == block.intentionId else {
+                    self.postLog("⏯️ Scheduled block-end timer fired but \"\(block.title)\" no longer the active scheduled session — ignoring")
+                    return
+                }
+                self.postLog("⏯️ Scheduled block \"\(block.title)\" reached its end time — deactivating")
+                self.focusModeController?.deactivate(source: .schedule)
+            }
+        }
+        timer.tolerance = 5
+        RunLoop.main.add(timer, forMode: .common)
+        scheduledBlockEndTimers[block.id] = timer
     }
 
     /// Entry point from ScheduleManager.onBlockChanged → `.focus`. Consults
@@ -2961,14 +3022,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if hasIntention {
             let now = Date()
             let cal = Calendar.current
+            // Bug #8: end the backing block at the period's scheduledEndAt /
+            // floor end when present, instead of a blanket 23:59. For a plain
+            // open-ended manual session (no end signal) it still falls back to
+            // 23:59 — that's a genuinely open-ended floor, not a fake midnight end.
+            let end = syntheticBlockEnd(for: focusModeController?.currentPeriod, now: now, cal: cal)
             let block = ScheduleManager.FocusBlock(
                 id: UUID().uuidString.lowercased(),
                 title: intention!,
                 description: "",
                 startHour: cal.component(.hour, from: now),
                 startMinute: cal.component(.minute, from: now),
-                endHour: 23,
-                endMinute: 59,
+                endHour: end.hour,
+                endMinute: end.minute,
                 blockType: hasProfiles ? .deepWork : .focusHours
             )
             scheduleManager?.injectFocusSessionBlock(block)
@@ -2982,25 +3048,45 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Called from the onStateChanged `.off → .focus` site AND the boot
     /// reconcile (a restart mid-manual-session used to lose the block, so the
     /// pill died). No-op when a real schedule block is already current.
-    /// The 23:59 end is enforcement plumbing only — the pill renders from the
-    /// Period (floor → count-up), never from this block's end time.
+    /// Bug #8: the synthetic end is enforcement plumbing only — the pill renders
+    /// from the Period (floor → count-up), never from this block's end time. When
+    /// the period carries a `scheduledEndAt` (schedule-sourced) use it instead of
+    /// a blanket 23:59; otherwise fall back to the floor end, then 23:59.
     func injectSyntheticBlockForCurrentPeriod() {
         guard scheduleManager?.currentBlock == nil else { return }
         let period = focusModeController?.currentPeriod
         let now = Date()
         let cal = Calendar.current
+        let end = syntheticBlockEnd(for: period, now: now, cal: cal)
         let synthetic = ScheduleManager.FocusBlock(
             id: UUID().uuidString.lowercased(),
             title: period?.intention ?? "Focus",
             description: "",
             startHour: cal.component(.hour, from: now),
             startMinute: cal.component(.minute, from: now),
-            endHour: 23, endMinute: 59,
+            endHour: end.hour, endMinute: end.minute,
             blockType: .focusHours,
             intentionId: period?.intentionId
         )
         scheduleManager?.injectFocusSessionBlock(synthetic)
-        postLog("🎯 Injected synthetic block for sessionless .focus activation: \"\(synthetic.title)\"")
+        postLog("🎯 Injected synthetic block for sessionless .focus activation: \"\(synthetic.title)\" (ends \(end.hour):\(String(format: "%02d", end.minute)))")
+    }
+
+    /// Bug #8 (2026-06-17): resolve the backing synthetic block's end hour/minute
+    /// WITHOUT the old blanket 23:59. Precedence:
+    ///   1. period.scheduledEndAt — schedule-sourced session ends at the block end.
+    ///   2. period.floorEndsAt    — open-ended manual session with a declared floor.
+    ///   3. 23:59                  — genuinely open-ended session, no end signal.
+    private func syntheticBlockEnd(for period: FocusModeController.Period?,
+                                   now: Date,
+                                   cal: Calendar) -> (hour: Int, minute: Int) {
+        if let endAt = period?.scheduledEndAt, endAt > now {
+            return (cal.component(.hour, from: endAt), cal.component(.minute, from: endAt))
+        }
+        if let floorEnd = period?.floorEndsAt, floorEnd > now {
+            return (cal.component(.hour, from: floorEnd), cal.component(.minute, from: floorEnd))
+        }
+        return (23, 59)
     }
 
     /// THE single session-end path (Daily Focus C4, 2026-06-12). Every way a
