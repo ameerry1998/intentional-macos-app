@@ -30,6 +30,9 @@
 		A1000035000000000000010 /* TimeTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000034000000000000010 /* TimeTracker.swift */; };
 		A1000042000000000000014 /* onboarding.html in Resources */ = {isa = PBXBuildFile; fileRef = A1000043000000000000014 /* onboarding.html */; };
 		A1000044000000000000015 /* dashboard.html in Resources */ = {isa = PBXBuildFile; fileRef = A1000045000000000000015 /* dashboard.html */; };
+		A1000044000000000000201 /* vendor-react.production.min.js in Resources */ = {isa = PBXBuildFile; fileRef = A1000045000000000000201 /* vendor-react.production.min.js */; };
+		A1000044000000000000202 /* vendor-react-dom.production.min.js in Resources */ = {isa = PBXBuildFile; fileRef = A1000045000000000000202 /* vendor-react-dom.production.min.js */; };
+		A1000044000000000000203 /* vendor-babel.min.js in Resources */ = {isa = PBXBuildFile; fileRef = A1000045000000000000203 /* vendor-babel.min.js */; };
 		A1000048000000000000017 /* ScheduleManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000049000000000000017 /* ScheduleManager.swift */; };
 		A1000050000000000000018 /* RelevanceScorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000051000000000000018 /* RelevanceScorer.swift */; };
 		A1000052000000000000019 /* FocusMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000053000000000000019 /* FocusMonitor.swift */; };
@@ -179,6 +182,9 @@
 		A1000034000000000000010 /* TimeTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeTracker.swift; sourceTree = "<group>"; };
 		A1000043000000000000014 /* onboarding.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = onboarding.html; sourceTree = "<group>"; };
 		A1000045000000000000015 /* dashboard.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = dashboard.html; sourceTree = "<group>"; };
+		A1000045000000000000201 /* vendor-react.production.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "vendor-react.production.min.js"; sourceTree = "<group>"; };
+		A1000045000000000000202 /* vendor-react-dom.production.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "vendor-react-dom.production.min.js"; sourceTree = "<group>"; };
+		A1000045000000000000203 /* vendor-babel.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "vendor-babel.min.js"; sourceTree = "<group>"; };
 		A1000049000000000000017 /* ScheduleManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleManager.swift; sourceTree = "<group>"; };
 		A1000051000000000000018 /* RelevanceScorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelevanceScorer.swift; sourceTree = "<group>"; };
 		A1000053000000000000019 /* FocusMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusMonitor.swift; sourceTree = "<group>"; };
@@ -398,6 +404,9 @@
 				A100F0C1000000000000001 /* focus-blocked.html */,
 				A1000043000000000000014 /* onboarding.html */,
 				A1000045000000000000015 /* dashboard.html */,
+				A1000045000000000000201 /* vendor-react.production.min.js */,
+				A1000045000000000000202 /* vendor-react-dom.production.min.js */,
+				A1000045000000000000203 /* vendor-babel.min.js */,
 				A1000023000000000000006 /* zen-nature.mp4 */,
 				A1000025000000000000007 /* 13136082_3840_2160_60fps.mp4 */,
 				A1000073000000000000029 /* sidebar-fabric.png */,
@@ -552,6 +561,9 @@
 				343A70ED2F4713C200030ED8 /* com.intentional.watchdog.plist in Resources */,
 				A1000042000000000000014 /* onboarding.html in Resources */,
 				A1000044000000000000015 /* dashboard.html in Resources */,
+				A1000044000000000000201 /* vendor-react.production.min.js in Resources */,
+				A1000044000000000000202 /* vendor-react-dom.production.min.js in Resources */,
+				A1000044000000000000203 /* vendor-babel.min.js in Resources */,
 				A1000022000000000000006 /* zen-nature.mp4 in Resources */,
 				A1000024000000000000007 /* 13136082_3840_2160_60fps.mp4 in Resources */,
 				A1000070000000000000028 /* Assets.xcassets in Resources */,

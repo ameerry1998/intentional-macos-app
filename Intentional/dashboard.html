@@ -1726,6 +1726,12 @@ body.theme-effects-warm::after {
 .rules-sub { font-size: 13px; color: rgba(255,255,255,0.55); margin-bottom: 18px; }
 .rules-section-h { font-size: var(--type-label); letter-spacing: 0; font-weight: 600; color: var(--text-secondary); margin: 20px 0 8px; display: flex; align-items: center; justify-content: space-between; }
 .rules-section-h .count { font-weight: 500; }
+.rules-section-h.rules-acc-head { cursor: pointer; user-select: none; padding: 4px 2px; border-radius: 8px; transition: background 0.12s ease, color 0.12s ease; }
+.rules-section-h.rules-acc-head:hover { color: var(--text-primary); background: rgba(255,255,255,0.04); }
+.rules-acc-left { display: flex; align-items: center; gap: 9px; }
+.rules-acc-chev { font-size: 10px; color: var(--text-tertiary); display: inline-block; transition: transform 0.15s ease; }
+.rules-section-h.rules-acc-head.open .rules-acc-chev { transform: rotate(90deg); }
+.rules-section-h.rules-acc-head .count { background: rgba(255,255,255,0.07); border-radius: 9px; padding: 1px 8px; min-width: 20px; text-align: center; font-size: 11px; color: var(--text-secondary); }
 .rule-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: rgba(255,255,255,0.03); border: 0.5px solid rgba(255,255,255,0.06); border-radius: 10px; margin-bottom: 6px; position: relative; }
 .rule-row.disabled .rule-target, .rule-row.disabled .rule-glyph { opacity: 0.45; }
 .rule-glyph { width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: rgba(255,255,255,0.07); color: var(--text-secondary); flex-shrink: 0; }
@@ -4958,10 +4964,14 @@ body.theme-effects-warm::after {
 .cr-page .cr-entry .remove:hover { color: var(--color-error); }
 
 </style>
-<!-- React + Babel CDN for the Plan tab (May 2026 prototype port — Cloud Design verbatim). -->
-<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<!-- React + Babel for the Plan/Goals tab. BUNDLED LOCALLY (was unpkg CDN) so the
+     Goals tab no longer depends on a live network fetch at every launch — a
+     transient CDN failure used to leave window.React undefined for the whole
+     session, freezing Goals on "Loading your goals…". Files ship in the app
+     bundle next to dashboard.html (vendor-*.min.js). React 18.3.1 / Babel 7.26.4. -->
+<script crossorigin src="vendor-react.production.min.js"></script>
+<script crossorigin src="vendor-react-dom.production.min.js"></script>
+<script src="vendor-babel.min.js"></script>
 </head>
 <body>
 
@@ -5240,12 +5250,15 @@ body.theme-effects-warm::after {
       <button class="rules-add-btn" id="rules-add-btn" onclick="openRuleModal()">+ Add rule</button>
     </div>
 
-    <div class="rules-section-h"><span>🚫 Always blocked</span><span class="count" id="rules-count-blocked"></span></div>
-    <div id="rules-list-blocked"></div>
-    <div class="rules-section-h"><span>⏳ Time-limited</span><span class="count" id="rules-count-limited"></span></div>
-    <div id="rules-list-limited"></div>
-    <div class="rules-section-h"><span>✅ Always allowed</span><span class="count" id="rules-count-allowed"></span></div>
-    <div id="rules-list-allowed"></div>
+    <!-- Collapsible sections (Opal-style): headers show a count + chevron and
+         are collapsed by default — the full lists only appear on click, so the
+         page stays calm instead of dumping every rule inline. -->
+    <div class="rules-section-h rules-acc-head" id="rules-head-blocked" onclick="toggleRulesSection('blocked')"><span class="rules-acc-left"><span class="rules-acc-chev">▸</span><span>🚫 Always blocked</span></span><span class="count" id="rules-count-blocked"></span></div>
+    <div id="rules-list-blocked" style="display:none;"></div>
+    <div class="rules-section-h rules-acc-head" id="rules-head-limited" onclick="toggleRulesSection('limited')"><span class="rules-acc-left"><span class="rules-acc-chev">▸</span><span>⏳ Time-limited</span></span><span class="count" id="rules-count-limited"></span></div>
+    <div id="rules-list-limited" style="display:none;"></div>
+    <div class="rules-section-h rules-acc-head" id="rules-head-allowed" onclick="toggleRulesSection('allowed')"><span class="rules-acc-left"><span class="rules-acc-chev">▸</span><span>✅ Always allowed</span></span><span class="count" id="rules-count-allowed"></span></div>
+    <div id="rules-list-allowed" style="display:none;"></div>
   </div>
 
   <!-- Page: Sensitive Content — REMOVED (Settings Consolidation S3, 2026-06-10).
@@ -9441,7 +9454,7 @@ function renderRulesPage() {
   Object.keys(mounts).forEach(function (k) {
     var rules = groups[k];
     var countEl = document.getElementById('rules-count-' + k);
-    if (countEl) countEl.textContent = rules.length ? String(rules.length) : '';
+    if (countEl) countEl.textContent = String(rules.length);
     mounts[k].innerHTML = rules.length
       ? rules.map(_renderRuleRow).join('')
       : '<div class="rules-empty">' + empties[k] + '</div>';
@@ -9450,6 +9463,19 @@ function renderRulesPage() {
   renderActiveBlocksCard();
 }
 window.renderRulesPage = renderRulesPage;
+
+// Collapsible rule sections — collapsed by default; clicking the header
+// toggles its list and rotates the chevron. Keeps the page calm (Opal-style)
+// instead of spilling every blocked/allowed rule inline.
+function toggleRulesSection(k) {
+  var body = document.getElementById('rules-list-' + k);
+  var head = document.getElementById('rules-head-' + k);
+  if (!body || !head) return;
+  var willOpen = (body.style.display === 'none');
+  body.style.display = willOpen ? '' : 'none';
+  head.classList.toggle('open', willOpen);
+}
+window.toggleRulesSection = toggleRulesSection;
 
 // =====================================================================
 // ===== Opal-style Blocks page: "Now" card + countdown, quick =========
@@ -9502,7 +9528,13 @@ function renderActiveBlocksCard() {
   var card = document.getElementById('blocks-now-card');
   if (!card) return;
   var now = Date.now();
-  var active = (window._rulesCache || []).filter(_ruleActiveNow);
+  // Only TIME-BOUNDED active blocks belong in the "Now" card — a running
+  // timer (expires_at) or an in-window schedule, each with a real countdown.
+  // Always-on rules (no schedule, no expiry) live in the collapsed "Always
+  // blocked" section below, NOT here — listing them as "Now" was the clutter.
+  var active = (window._rulesCache || []).filter(function (r) {
+    return _ruleActiveNow(r) && _ruleActiveEndMs(r) != null;
+  });
   if (!active.length) { card.style.display = 'none'; card.innerHTML = ''; return; }
   // Sort: soonest-ending first; permanent (no end) last.
   active.sort(function (a, b) {
@@ -16004,12 +16036,36 @@ window.PlanApp = PlanApp;
     const orig = window.navigateTo;
     window.navigateTo = function (page) {
       if (typeof orig === 'function') orig(page);
-      if (page === 'plan') {
-        // Slight delay to let Babel finish transpiling on first paint.
-        setTimeout(() => window.mountPlanApp(), 50);
-      }
+      if (page === 'plan') _ensurePlanMounted();
     };
   })();
+
+  // Retry the mount until React + the Babel-transpiled PlanApp are ready.
+  // React/ReactDOM/Babel are bundled locally now, but Babel still transpiles
+  // the inline <script type="text/babel"> at runtime, which can lag first
+  // paint — a single 50ms try used to lose that race and freeze the page on
+  // "Loading your goals…". Poll ~9s, then surface an actionable error rather
+  // than an endless spinner.
+  function _ensurePlanMounted() {
+    if (_planAppMounted) return;
+    var attempts = 0;
+    (function tick() {
+      if (_planAppMounted) return;
+      window.mountPlanApp();
+      if (_planAppMounted) return;
+      attempts++;
+      if (attempts < 60) { setTimeout(tick, 150); return; }
+      var root = document.getElementById('plan-react-root');
+      if (root && !window.PlanApp) {
+        root.innerHTML = '<div style="padding:32px;color:var(--text-tertiary);text-align:center;">' +
+          'Couldn\'t load the Goals view.' +
+          '<div style="margin-top:12px;"><button onclick="location.reload()" ' +
+          'style="padding:8px 16px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);' +
+          'background:rgba(255,255,255,0.06);color:var(--text-primary);cursor:pointer;">Reload</button></div></div>';
+      }
+    })();
+  }
+  window._ensurePlanMounted = _ensurePlanMounted;
 
   // React app calls window.openWeeklyGoalEdit when a weekly card is clicked.
   // The function is defined in C4. Until C4 lands, the placeholder from C2 logs.
