@@ -10296,6 +10296,19 @@ function _currentWeekISO() {
   return d.toISOString().slice(0, 10);
 }
 
+// Slice D (2026-06-17): [start, end) ms window for an ISO Monday date
+// ("2026-06-15"), in local time — mirrors SessionFocusScore.weekWindow so the
+// goal editor's focus-credit total matches the Swift-computed card number.
+// Returns null for an unparseable date.
+function _isoWeekWindow(isoMonday) {
+  if (!isoMonday) return null;
+  var start = new Date(isoMonday + 'T00:00:00');
+  if (isNaN(start.getTime())) return null;
+  var end = new Date(start.getTime());
+  end.setDate(end.getDate() + 7);
+  return { start: start.getTime(), end: end.getTime() };
+}
+
 function _escapeHTML(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
     return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
@@ -10576,6 +10589,7 @@ function renderGoalEdit(id) {
 
       <div class="ge-divider"></div>
       <div class="ge-advanced-label">Recent sessions</div>
+      <div id="ge-focus-credit" style="font-size:12.5px;color:var(--text-secondary);margin-top:6px;"></div>
       <div id="ge-sessions-list" style="margin-top:8px;">
         <div style="font-size:12px;color:var(--text-tertiary);padding:6px 0;">Loading…</div>
       </div>
@@ -10621,6 +10635,34 @@ window._goalSessions = function(payload) {
   var el = document.getElementById('ge-sessions-list');
   if (!el) return;
   var sessions = payload.sessions || [];
+
+  // Slice D (2026-06-17): focus-WEIGHTED credit toward the goal's weekly target,
+  // Σ(session_minutes × focus_score) over this week's sessions — same formula as
+  // the Swift card path (SessionFocusScore.focusWeightedHours). focus_score is a
+  // 0.0–1.0 fraction. Surfaced as "X focused of N".
+  var creditEl = document.getElementById('ge-focus-credit');
+  if (creditEl) {
+    var goal = (window._intentionsCache || []).find(function(x){
+      return String(x.id).toLowerCase() === String(payload.id).toLowerCase();
+    });
+    var target = goal && (typeof goal.weekly_target_hours === 'number') ? goal.weekly_target_hours : null;
+    var win = (goal && goal.week_of) ? _isoWeekWindow(goal.week_of) : null;
+    var creditHours = 0;
+    sessions.forEach(function(s){
+      if (win) {
+        var started = new Date(s.started_at).getTime();
+        if (isNaN(started) || started < win.start || started >= win.end) return;
+      }
+      if (s.duration_seconds == null || s.focus_score == null) return;
+      var frac = Math.max(0, Math.min(1, s.focus_score));
+      creditHours += (s.duration_seconds / 3600) * frac;
+    });
+    var creditLbl = (Math.round(creditHours * 10) / 10).toFixed(1);
+    creditEl.innerHTML = (target != null)
+      ? '<strong style="color:var(--accent-primary);">' + creditLbl + 'h focused</strong> of ' + target + ' this week'
+      : '<strong style="color:var(--accent-primary);">' + creditLbl + 'h focused</strong> this week';
+  }
+
   if (sessions.length === 0) {
     el.innerHTML = '<div style="font-size:12px;color:var(--text-tertiary);padding:6px 0;">No sessions yet — start one from the Plan tab.</div>';
     return;
@@ -15072,6 +15114,9 @@ function buildWeeklyMap(intentionsCache) {
       // (computeHoursDoneForGoal). target comes straight from weekly_target_hours.
       target: i.weekly_target_hours || null,
       hoursDone: (typeof i.hours_done === 'number') ? i.hours_done : computeHoursDoneForGoal(i.id),
+      // Slice D: focus-weighted credited hours, Σ(session_minutes × focus_score),
+      // pushed by Swift via _intentionFocusHoursResult. null until it lands.
+      focusHours: (typeof i.focus_hours === 'number') ? i.focus_hours : null,
     });
   });
   return map;
@@ -15164,6 +15209,22 @@ window._intentionHoursDoneResult = function(payload) {
       hit.status = 'done'; // optimistic
       if (typeof showToast === 'function') showToast('🎉 Goal reached: ' + hit.name);
     }
+  }
+};
+
+// Coach Period-Plan Slice D (2026-06-17): focus-WEIGHTED hours credited toward
+// a weekly goal's target — Σ(session_minutes × focus_score), computed in Swift
+// (SessionFocusScore.focusWeightedHours) and pushed per goal after the list.
+// Patches focus_hours into the cache and re-renders so the card / editor show
+// "X focused of N".
+window._intentionFocusHoursResult = function(payload) {
+  if (!payload || !payload.id || typeof payload.focus_hours !== 'number') return;
+  var cache = window._intentionsCache || [];
+  var hit = cache.find(function(x) { return x.id === payload.id; });
+  if (hit) {
+    hit.focus_hours = payload.focus_hours;
+    if (typeof window._planAppRefresh === 'function') window._planAppRefresh();
+    if (typeof renderNowCard === 'function') renderNowCard();
   }
 };
 
@@ -15422,9 +15483,14 @@ function WeeklyCard({ g, monthly, dim, onDragStart, onDragEnd, dragging }) {
       window._showWeeklyContextMenu(g, e.clientX, e.clientY);
     }
   };
-  // Progress: hoursDone / target. Render a bar + label if a target is set.
+  // Progress toward target. Slice D (2026-06-17): credit is focus-WEIGHTED —
+  // Σ(session_minutes × focus_score) — surfaced as "X focused of N". When the
+  // focus-weighted total hasn't arrived yet (focusHours == null), fall back to
+  // the raw scheduled hours so the bar isn't blank on first paint.
   const target = g.target || 0;
-  const done = g.hoursDone || 0;
+  const hasFocus = typeof g.focusHours === 'number';
+  const done = hasFocus ? g.focusHours : (g.hoursDone || 0);
+  const doneLbl = (Math.round(done * 10) / 10).toFixed(1);
   const pct = target > 0 ? Math.min(100, Math.round((done / target) * 100)) : 0;
   return (
     <div className={`wcard${dim ? ' dim' : ''}${!parent ? ' unlinked' : ''}${dragging ? ' dragging' : ''}`}
@@ -15443,7 +15509,9 @@ function WeeklyCard({ g, monthly, dim, onDragStart, onDragEnd, dragging }) {
           <div className="wcard-progress-bar">
             <div className="wcard-progress-fill" style={{ width: pct + '%' }} />
           </div>
-          <div className="wcard-progress-lbl">{done}h / {target}h</div>
+          <div className="wcard-progress-lbl">
+            {hasFocus ? `${doneLbl}h focused of ${target}` : `${doneLbl}h of ${target}h`}
+          </div>
         </div>
       )}
       <div className="foot">
