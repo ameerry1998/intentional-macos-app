@@ -35,6 +35,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var focusModeController: FocusModeController?
     var nudgeController: NudgeWindowController?
 
+    // MARK: - Coach-Period-Plan (Slice C) — block-start policy state
+    //
+    // When a LOCALLY-scheduled work block fires, we route through
+    // BlockStartPolicy instead of hard auto-starting (see
+    // handleScheduledFocusBlockStart). The gentle policy auto-starts only when
+    // the user is already active; otherwise it shows the ask-to-start prompt.
+    //
+    /// Block ids the user explicitly Skipped at their start prompt this run.
+    /// Checked so a skipped block doesn't immediately re-prompt on the next
+    /// schedule recalculation. (Lives in memory — a fresh day / app restart
+    /// clears it, which is fine: the prompt is gentle, not a hard gate.)
+    private var skippedScheduledBlockIds: Set<String> = []
+    /// Active Snooze-15 timers keyed by block id (one-shot). Re-evaluates the
+    /// policy for the same block when it fires.
+    private var snoozedScheduledBlockTimers: [String: Timer] = [:]
+    /// Seconds of input-inactivity below which we treat the user as "active at
+    /// the computer right now" for the gentle auto-start decision.
+    private static let blockStartActiveThresholdSeconds: TimeInterval = 60
+
     // Focus Agent S2 (shadow mode) — abstracted telemetry collector
     var coachTelemetry: CoachTelemetry?
 
@@ -1150,9 +1169,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // broadcasts) runs via focusModeController.onStateChanged.
             switch state {
             case .focus:
-                self.focusModeController?.activate(intention: block?.title,
-                                                   intentionId: block?.intentionId,
-                                                   source: .schedule)
+                // Coach-Period-Plan (Slice C): instead of hard auto-starting
+                // every locally-scheduled work block, route through
+                // BlockStartPolicy. Gentle policy: auto-start only if the user
+                // is already active at the computer; otherwise show the
+                // ask-to-start prompt (Start / Snooze 15 / Skip). Bedtime
+                // (.bedtime case below) and cross-device activations (which
+                // reach FocusModeController via FocusStatePoller, not this
+                // schedule callback) are unaffected.
+                self.handleScheduledFocusBlockStart(block: block)
             case .bedtime:
                 self.focusModeController?.activateBedtime(source: .bedtimeSchedule)
                 // Bedtime is phone-and-Mac local for now — separate backend
@@ -2554,11 +2579,142 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         chat.overlapFlags = flags
     }
 
+    // MARK: - Coach-Period-Plan (Slice C): scheduled-block ask-to-start
+
+    /// Is the user actively using the computer right now? Reads seconds since
+    /// the last HID input event (keyboard / mouse / trackpad) — the same signal
+    /// FocusMonitor uses for idle detection — and compares to the active
+    /// threshold. Used by the gentle BlockStartPolicy to decide auto-start vs
+    /// prompt at block-start time.
+    private func userIsActiveNow() -> Bool {
+        let idle = CGEventSource.secondsSinceLastEventType(
+            .combinedSessionState,
+            eventType: CGEventType(rawValue: ~0)!
+        )
+        return idle < Self.blockStartActiveThresholdSeconds
+    }
+
+    /// Activate the enforced focus session for a scheduled block — the legacy
+    /// (auto-start) path, factored out so the policy's `.autoStart` and the
+    /// prompt's "Start" both reach it identically.
+    @MainActor
+    private func activateScheduledFocusSession(block: ScheduleManager.FocusBlock?) {
+        focusModeController?.activate(intention: block?.title,
+                                      intentionId: block?.intentionId,
+                                      source: .schedule)
+    }
+
+    /// Entry point from ScheduleManager.onBlockChanged → `.focus`. Consults
+    /// `BlockStartPolicy` with a FRESH activity reading and either auto-starts,
+    /// shows the ask-to-start prompt, or skips.
+    ///
+    /// SCOPED to locally-scheduled WORK blocks only: it's called solely from
+    /// the schedule callback's `.focus` branch. Bedtime is the sibling
+    /// `.bedtime` branch (untouched). Cross-device / manual / puck activations
+    /// reach FocusModeController.activate directly via FocusStatePoller /
+    /// handleFocusModeToggle — they never pass through here.
+    @MainActor
+    private func handleScheduledFocusBlockStart(block: ScheduleManager.FocusBlock?) {
+        guard let block = block else {
+            // No backing block (shouldn't happen for .focus) — preserve the
+            // legacy behavior rather than silently doing nothing.
+            activateScheduledFocusSession(block: nil)
+            return
+        }
+
+        // Honor an explicit Skip this run: don't re-prompt the same block.
+        if skippedScheduledBlockIds.contains(block.id) {
+            postLog("⏯️ Block start: \"\(block.title)\" was skipped — not re-prompting")
+            return
+        }
+
+        let context = BlockStartContext(block: block, isUserActive: userIsActiveNow())
+        let decision = activeBlockStartPolicy(for: context).decide(context)
+
+        switch decision {
+        case .autoStart:
+            postLog("⏯️ Block start policy → autoStart (user active) for \"\(block.title)\"")
+            activateScheduledFocusSession(block: block)
+        case .prompt:
+            postLog("⏯️ Block start policy → prompt (user away) for \"\(block.title)\"")
+            presentScheduledStartPrompt(block: block)
+        case .skip:
+            // Not produced by the gentle policy in v1, but handled defensively.
+            postLog("⏯️ Block start policy → skip for \"\(block.title)\"")
+            skippedScheduledBlockIds.insert(block.id)
+        }
+    }
+
+    /// Show the ask-to-start pill prompt and wire its three actions.
+    @MainActor
+    private func presentScheduledStartPrompt(block: ScheduleManager.FocusBlock) {
+        guard let pill = focusMonitor?.deepWorkTimerController else {
+            // No pill controller — fail toward the old behavior (start) rather
+            // than silently leaving the user with no enforcement.
+            activateScheduledFocusSession(block: block)
+            return
+        }
+        // Cancel any pending snooze timer for this block — we're prompting now.
+        snoozedScheduledBlockTimers[block.id]?.invalidate()
+        snoozedScheduledBlockTimers[block.id] = nil
+
+        let data = StartPromptData(
+            blockTitle: block.title,
+            onStart: { [weak self] in
+                guard let self = self else { return }
+                self.focusMonitor?.deepWorkTimerController?.dismiss()
+                self.activateScheduledFocusSession(block: block)
+            },
+            onSnooze: { [weak self] in
+                guard let self = self else { return }
+                self.focusMonitor?.deepWorkTimerController?.dismiss()
+                self.snoozeScheduledBlock(block)
+            },
+            onSkip: { [weak self] in
+                guard let self = self else { return }
+                self.focusMonitor?.deepWorkTimerController?.dismiss()
+                self.skippedScheduledBlockIds.insert(block.id)
+                self.postLog("⏯️ Block start: user skipped \"\(block.title)\"")
+            }
+        )
+        pill.showStartPrompt(data: data)
+    }
+
+    /// Snooze 15: a one-shot timer that re-evaluates the policy for this same
+    /// block in 15 minutes. If the user is active by then it auto-starts;
+    /// otherwise it re-prompts. No-op if the block is no longer current when
+    /// the timer fires (the day moved on).
+    @MainActor
+    private func snoozeScheduledBlock(_ block: ScheduleManager.FocusBlock) {
+        postLog("⏯️ Block start: snoozed \"\(block.title)\" for 15 min")
+        snoozedScheduledBlockTimers[block.id]?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.snoozedScheduledBlockTimers[block.id] = nil
+                // Only act if this block is still the current scheduled block
+                // and a session isn't already running.
+                guard self.scheduleManager?.currentBlock?.id == block.id else {
+                    self.postLog("⏯️ Snooze fired but \"\(block.title)\" no longer current — ignoring")
+                    return
+                }
+                guard self.focusModeController?.state != .focus else {
+                    self.postLog("⏯️ Snooze fired but a session is already active — ignoring")
+                    return
+                }
+                self.handleScheduledFocusBlockStart(block: block)
+            }
+        }
+        timer.tolerance = 30
+        snoozedScheduledBlockTimers[block.id] = timer
+    }
+
     /// Turn the user-confirmed plan sessions into real scheduled Time Blocks.
     /// Each session's intentText becomes the block's `description` (drives AI
-    /// relevance scoring). Blocks are .focusHours. The existing
-    /// ScheduleManager.onBlockChanged wiring auto-starts the block whose time is
-    /// now (and starts future ones at their scheduled time) — no start logic here.
+    /// relevance scoring). Blocks are .focusHours. The
+    /// ScheduleManager.onBlockChanged wiring routes the now-current block
+    /// through BlockStartPolicy (Slice C) — gentle ask-to-start unless the
+    /// user is already active — and starts future ones at their scheduled time.
     @MainActor
     private func createScheduledBlocksFromPlan(_ sessions: [BackendClient.CoachPlanSession]) {
         guard let sm = scheduleManager else {

@@ -51,6 +51,7 @@ enum PillMode {
     case celebration        // Expanded cards (460×~400 work, 460×~200 free)
     case startRitual        // "Up next" with Start button (460×160)
     case startRitualEdit    // Inline edit (title, description, type) (460×~340)
+    case startPrompt        // Coach-Period-Plan ask-to-start: Start / Snooze 15 / Skip (320×96)
     case noPlan             // "No plan set" floating card (460×~260)
     case bedtimeWindDown    // "Bedtime in N min" (300×70, moon glyph)
     case bedtimeLocked      // "Bedtime active — locked until 6:30 AM" (300×70, lock)
@@ -83,6 +84,20 @@ struct StartRitualData {
     var onStart: () -> Void
     var onSaveEdit: ((ScheduleManager.FocusBlock) -> Void)?
     var onPushBack: (() -> Void)?
+}
+
+/// Coach-Period-Plan (Slice C, 2026-06-17): data for the ask-to-start prompt
+/// (`.startPrompt` mode). Shown when a locally-scheduled work block's time
+/// arrives and the user is NOT already active at the computer (gentle
+/// `BlockStartPolicy`). Three actions, no auto-start, no edit:
+///   - Start   → activate the enforced session now.
+///   - Snooze  → re-prompt this same block in 15 minutes.
+///   - Skip    → don't start; mark skipped so it doesn't immediately re-fire.
+struct StartPromptData {
+    let blockTitle: String
+    var onStart: () -> Void
+    var onSnooze: () -> Void
+    var onSkip: () -> Void
 }
 
 struct NoPlanData {
@@ -663,6 +678,20 @@ class DeepWorkTimerController {
         enterStartRitual(data: data)
     }
 
+    /// Coach-Period-Plan (Slice C): show the ask-to-start prompt for a
+    /// scheduled work block whose time arrived while the user was away.
+    /// Cold-starts the pill window if needed; updates in place otherwise.
+    func showStartPrompt(data: StartPromptData) {
+        if viewModel == nil || timerWindow == nil {
+            buildBarePillWindow(mode: .startPrompt)
+        }
+        guard let vm = viewModel else { return }
+        vm.startPromptData = data
+        vm.mode = .startPrompt
+        animateWindowResize(to: NSSize(width: 320, height: 96))
+        Self.playSound("Funk")
+    }
+
     /// Build updated block from current edit state.
     func buildUpdatedBlockFromEdit() -> ScheduleManager.FocusBlock? {
         guard let vm = viewModel, let data = vm.startRitualData else { return nil }
@@ -1105,6 +1134,9 @@ class DeepWorkTimerViewModel: ObservableObject {
     @Published var startRitualData: StartRitualData? = nil
     @Published var autoStartRemaining: Int = 0
 
+    // Coach-Period-Plan ask-to-start prompt (.startPrompt mode)
+    @Published var startPromptData: StartPromptData? = nil
+
     // No Plan
     @Published var noPlanData: NoPlanData? = nil
     @Published var editBlockTitle: String = ""
@@ -1374,6 +1406,8 @@ struct DeepWorkTimerView: View {
                 startRitualBody
             case .startRitualEdit:
                 startRitualEditBody
+            case .startPrompt:
+                startPromptBody
             case .noPlan:
                 noPlanBody
             case .bedtimeWindDown:
@@ -2993,6 +3027,64 @@ struct DeepWorkTimerView: View {
     /// "Bedtime in N min" pill body. At T-30 the user can push by 10
     /// minutes (button shown). After T-15, button hides — the spec is
     /// firm that there's no escape past T-15 except via partner code.
+    // MARK: - Start Prompt (Coach-Period-Plan ask-to-start)
+
+    /// "Your «block» block's up" with Start / Snooze 15 / Skip. Shown by the
+    /// gentle BlockStartPolicy when a scheduled work block fires and the user
+    /// isn't already active. No auto-start timer — the user chooses.
+    private var startPromptBody: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(LinearGradient(colors: [focusedStart, focusedEnd],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 9, height: 9)
+                Text(startPromptTitle)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(textPrimary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                Button("Start") { viewModel.startPromptData?.onStart() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(goGreenBright))
+                Button("Snooze 15") { viewModel.startPromptData?.onSnooze() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(textPrimary)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.10)))
+                Button("Skip") { viewModel.startPromptData?.onSkip() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(textSecondary)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(width: 320, height: 96)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(bgColor)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(borderColor, lineWidth: 1)
+                )
+        )
+    }
+
+    private var startPromptTitle: String {
+        let t = viewModel.startPromptData?.blockTitle ?? "Focus"
+        return "Your “\(t)” block’s up"
+    }
+
     private var bedtimeWindDownBody: some View {
         HStack(spacing: 10) {
             Image(systemName: "moon.fill")
