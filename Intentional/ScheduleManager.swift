@@ -33,12 +33,25 @@ class ScheduleManager {
         // Spec 2: intensity mirrors blockType today; preserved as separate field so the
         // semantic axis (deep_work vs focus_hours) is decoupled from legacy block_type.
         var intensity: BlockType
-        /// Coach-Period-Plan (2026-06-17): the calendar day this block lives on
-        /// ("yyyy-MM-dd"). Tolerant: legacy blocks (no date) decode to today, and
-        /// blocks in `todaySchedule` are all today's by construction. Carried so
-        /// multi-day plans can stage FUTURE blocks (see ScheduleManager's
-        /// future-dated store) and so a block can be matched back to a Weekly Goal.
+        /// Dated-Blocks (2026-06-17): the one-off calendar day this block lives on
+        /// ("yyyy-MM-dd"), OR empty string `""` = RECURRING (honor `activeDays`).
+        /// This mirrors the backend `time_blocks.date` column: `nil`/absent →
+        /// recurring; set → one-off, active ONLY on that calendar date.
+        /// NOTE: legacy local JSON had this default to today; the decoder below now
+        /// defaults ABSENT date to "" (recurring) so old recurring rows keep firing
+        /// every day. Coach dated blocks explicitly set a concrete date.
         var date: String
+
+        /// Dated-Blocks (2026-06-17): ISO weekdays (1=Mon..7=Sun) this recurring
+        /// block is active on. Ignored when `date` is a concrete one-off date.
+        /// Defaults to every-day for back-compat with the old hardcoded push.
+        var activeDays: [Int]
+
+        /// True when this block is a one-off on a concrete calendar date.
+        var isOneOff: Bool { !date.isEmpty }
+
+        /// True when this block recurs on `activeDays` (no concrete date).
+        var isRecurring: Bool { date.isEmpty }
 
         /// Backwards compat (Spec 2: .freeTime removed; always false for new blocks).
         /// Old extension code paths that branch on isFree no longer trigger.
@@ -46,12 +59,13 @@ class ScheduleManager {
 
         // Custom coding to migrate legacy `isFree` → `blockType`
         enum CodingKeys: String, CodingKey {
-            case id, title, description, startHour, startMinute, endHour, endMinute, blockType, isFree, ignoreProfile, intentionId, intensity, date
+            case id, title, description, startHour, startMinute, endHour, endMinute, blockType, isFree, ignoreProfile, intentionId, intensity, date, activeDays
         }
 
         init(id: String, title: String, description: String, startHour: Int, startMinute: Int,
              endHour: Int, endMinute: Int, blockType: BlockType, ignoreProfile: Bool = false,
-             intentionId: UUID? = nil, intensity: BlockType? = nil, date: String? = nil) {
+             intentionId: UUID? = nil, intensity: BlockType? = nil, date: String? = nil,
+             activeDays: [Int]? = nil) {
             self.id = id
             self.title = title
             self.description = description
@@ -63,7 +77,9 @@ class ScheduleManager {
             self.ignoreProfile = ignoreProfile
             self.intentionId = intentionId
             self.intensity = intensity ?? blockType
-            self.date = date ?? ScheduleManager.todayString()
+            // nil date → "" (recurring). Callers that want today MUST pass it explicitly.
+            self.date = date ?? ""
+            self.activeDays = (activeDays?.isEmpty == false ? activeDays! : [1, 2, 3, 4, 5, 6, 7])
         }
 
         init(from decoder: Decoder) throws {
@@ -95,8 +111,10 @@ class ScheduleManager {
             // Spec 2: tolerate missing keys for forward-compat with old JSON
             intentionId = try? container.decodeIfPresent(UUID.self, forKey: .intentionId)
             intensity = (try? container.decodeIfPresent(BlockType.self, forKey: .intensity)) ?? blockType
-            // Coach-Period-Plan: tolerate missing date (legacy blocks) → today.
-            date = (try? container.decodeIfPresent(String.self, forKey: .date)) ?? ScheduleManager.todayString()
+            // Dated-Blocks: tolerate missing date (legacy blocks) → "" (recurring).
+            date = (try? container.decodeIfPresent(String.self, forKey: .date)) ?? ""
+            let decodedDays = (try? container.decodeIfPresent([Int].self, forKey: .activeDays)) ?? nil
+            activeDays = (decodedDays?.isEmpty == false ? decodedDays! : [1, 2, 3, 4, 5, 6, 7])
         }
 
         func encode(to encoder: Encoder) throws {
@@ -113,6 +131,7 @@ class ScheduleManager {
             try container.encodeIfPresent(intentionId, forKey: .intentionId)
             try container.encode(intensity, forKey: .intensity)
             try container.encode(date, forKey: .date)
+            try container.encode(activeDays, forKey: .activeDays)
         }
 
         /// Start time as minutes from midnight
@@ -382,8 +401,17 @@ class ScheduleManager {
     /// User profile (set once during opt-in, persisted)
     private(set) var profile: String = ""
 
-    /// Today's schedule (nil if no plan set today)
+    /// Today's schedule (nil if no plan set today).
+    /// Dated-Blocks (2026-06-17): `todaySchedule.blocks` is now a PROJECTION of
+    /// `allBlocks` for today (see `blocks(forDate:)`), not the storage of record.
     private(set) var todaySchedule: DailySchedule?
+
+    /// Dated-Blocks (2026-06-17): the FULL backend `time_blocks` set — recurring
+    /// rows (empty `date`, honor `activeDays`) AND one-off dated rows (concrete
+    /// `date`). This is the source of truth synced to `/time_blocks`. `pushToBackend`
+    /// sends this whole set; `pullFromBackend` replaces it. A given day's view is
+    /// projected via `blocks(forDate:)`.
+    private(set) var allBlocks: [FocusBlock] = []
 
     /// Currently active block (nil if unplanned/no plan)
     private(set) var currentBlock: FocusBlock?
@@ -572,8 +600,12 @@ class ScheduleManager {
             // Network failure — keep local state, will retry next tick
             return
         }
-        let blocks: [FocusBlock] = dtos.map { dto in
+        // Dated-Blocks (2026-06-17): map the FULL backend set into `allBlocks`,
+        // carrying each row's one-off `date` (nil → "" recurring) and `active_days`.
+        let mapped: [FocusBlock] = dtos.map { dto in
             let intensity = BlockType(rawValue: dto.intensity) ?? .deepWork
+            // Backend `date` nil → recurring (""); concrete string → one-off.
+            let oneOffDate = (dto.date?.isEmpty == false) ? dto.date : nil
             return FocusBlock(
                 id: dto.block_id,
                 title: dto.title,
@@ -583,29 +615,60 @@ class ScheduleManager {
                 blockType: intensity,
                 ignoreProfile: false,
                 intentionId: dto.intention_id.flatMap { UUID(uuidString: $0) },
-                intensity: intensity
+                intensity: intensity,
+                date: oneOffDate,
+                activeDays: dto.active_days
             )
         }
-        // Replace today's block list. Recurring filter (active_days) happens in render layer / future work.
-        if todaySchedule == nil {
-            todaySchedule = DailySchedule(
-                date: Self.todayString(),
-                dayItems: [], dayNotes: "",
-                blocks: blocks.sorted { $0.startMinutes < $1.startMinutes }
-            )
-        } else {
-            todaySchedule?.blocks = blocks.sorted { $0.startMinutes < $1.startMinutes }
-        }
+        allBlocks = mapped
+        projectTodayFromAllBlocks()
         recalculateState()
         renameLegacyScheduleFile()
-        appDelegate?.postLog("📋 ScheduleManager pulled \(blocks.count) time blocks from backend")
+        appDelegate?.postLog("📋 ScheduleManager pulled \(mapped.count) time blocks from backend (\(mapped.filter { $0.isOneOff }.count) dated)")
     }
 
-    /// Push current schedule to `/time_blocks` (atomic replace).
+    /// Dated-Blocks (2026-06-17): rebuild `todaySchedule.blocks` from `allBlocks`
+    /// via the per-day projection. Preserves any existing dayItems/dayNotes.
+    private func projectTodayFromAllBlocks() {
+        let today = Self.todayString()
+        let todays = blocks(forDate: today)
+        if todaySchedule == nil {
+            todaySchedule = DailySchedule(date: today, dayItems: [], dayNotes: "", blocks: todays)
+        } else {
+            todaySchedule?.blocks = todays
+        }
+    }
+
+    /// Dated-Blocks (2026-06-17): reconcile the editable today-projection back into
+    /// the full `allBlocks` set before a push. `todaySchedule.blocks` is the surface
+    /// the dashboard edits; any block that today's projection WOULD have surfaced
+    /// (recurring-matching-today OR dated-today) is replaced by the current
+    /// today-blocks, while non-today rows (other recurring days, future/past dated)
+    /// are preserved untouched. Edits, adds, and removes to today thus flow through.
+    @MainActor
+    private func syncTodayIntoAllBlocks() {
+        let today = Self.todayString()
+        let todayWeekday = Self.isoWeekday(forDate: today)
+        // Rows that today's projection does NOT cover stay as-is.
+        let untouched = allBlocks.filter { b in
+            if b.isOneOff {
+                return b.date != today
+            } else {
+                guard let wd = todayWeekday else { return false }
+                return !b.activeDays.contains(wd)
+            }
+        }
+        let todays = todaySchedule?.blocks ?? []
+        allBlocks = untouched + todays
+    }
+
+    /// Push the FULL block set to `/time_blocks` (atomic replace). Each row carries
+    /// its one-off `date` (nil when recurring) + `active_days`.
     @MainActor
     func pushToBackend() async {
-        guard let backend = backend, let schedule = todaySchedule else { return }
-        let dtos: [BackendClient.TimeBlockDTO] = schedule.blocks.map { b in
+        guard let backend = backend else { return }
+        syncTodayIntoAllBlocks()
+        let dtos: [BackendClient.TimeBlockDTO] = allBlocks.map { b in
             BackendClient.TimeBlockDTO(
                 block_id: b.id, title: b.title,
                 block_type: b.blockType.rawValue,
@@ -613,8 +676,8 @@ class ScheduleManager {
                 intensity: b.intensity.rawValue,
                 start_hour: b.startHour, start_minute: b.startMinute,
                 end_hour: b.endHour, end_minute: b.endMinute,
-                active_days: [1, 2, 3, 4, 5, 6, 7],  // every-day default for now
-                date: nil,   // Step 2 routes dated blocks here; Step 1 sends recurring-only
+                active_days: b.isRecurring ? b.activeDays : [1, 2, 3, 4, 5, 6, 7],
+                date: b.isOneOff ? b.date : nil,
                 enabled: true,
                 updated_at: nil
             )
@@ -908,7 +971,9 @@ class ScheduleManager {
             snoozeUntil = nil
             snoozeCount = 0
             appDelegate?.postLog("📋 Day transition: archived stale schedule for \(stale.date)")
-            // Coach-Period-Plan: pull in any staged blocks for the new day.
+            // Dated-Blocks: re-project the new day's blocks (recurring + dated-today)
+            // from the full backend set. Then drain any legacy staged future blocks.
+            projectTodayFromAllBlocks()
             promoteFutureBlocksForToday()
         }
 
@@ -1151,6 +1216,36 @@ class ScheduleManager {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: Date())
+    }
+
+    /// ISO weekday (1=Mon..7=Sun) for a "yyyy-MM-dd" date string, or nil if unparseable.
+    static func isoWeekday(forDate dateString: String) -> Int? {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        fmt.calendar = Calendar(identifier: .gregorian)
+        fmt.timeZone = TimeZone.current
+        guard let d = fmt.date(from: dateString) else { return nil }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone.current
+        // Calendar.component(.weekday) is 1=Sun..7=Sat; convert to ISO 1=Mon..7=Sun.
+        let wd = cal.component(.weekday, from: d)   // 1=Sun..7=Sat
+        return ((wd + 5) % 7) + 1
+    }
+
+    /// Dated-Blocks (2026-06-17): project `allBlocks` onto a calendar date.
+    /// A date's blocks = recurring rows (empty `date`) whose ISO weekday ∈ `activeDays`
+    /// ∪ one-off dated rows whose `date` == the requested date. Sorted by start time.
+    func blocks(forDate dateString: String) -> [FocusBlock] {
+        let weekday = Self.isoWeekday(forDate: dateString)
+        return allBlocks.filter { b in
+            if b.isOneOff {
+                return b.date == dateString
+            } else {
+                // recurring: match weekday (default every-day if unparseable date)
+                guard let wd = weekday else { return true }
+                return b.activeDays.contains(wd)
+            }
+        }.sorted { $0.startMinutes < $1.startMinutes }
     }
 
     static func currentMinuteOfDay() -> Int {
