@@ -453,6 +453,12 @@ class ScheduleManager {
     /// Local-only — the backend `/time_blocks` API is recurrence-based and has
     /// no per-date dimension, so we can't push these to backend yet (TODO).
     private let futureBlocksFileURL: URL
+    /// One-shot receipt for the future-blocks drain. Presence = the drain has
+    /// already run; never run again (Bug #3 — the drain re-ran every pull).
+    private let futureBlocksReceiptURL: URL
+    /// Guards against re-entering the drain within a single launch (the drain is
+    /// invoked from pullFromBackend, which fires on launch + foreground + 60s).
+    private var futureBlocksDrainRanThisLaunch = false
 
     /// Calendar zoom level (px per hour): 42 (default) → 140 (max)
     private(set) var calendarZoom: Int = 42
@@ -483,6 +489,7 @@ class ScheduleManager {
         settingsFileURL = dir.appendingPathComponent("focus_settings.json")
         historyFileURL = dir.appendingPathComponent("schedule_history.json")
         futureBlocksFileURL = dir.appendingPathComponent("coach_future_blocks.json")
+        futureBlocksReceiptURL = dir.appendingPathComponent("migration_future_blocks_v1.json")
 
         loadSettings()
         reconcileStrictnessLevel()   // Calm-Down D2: level ↔ profiles consistency
@@ -881,20 +888,44 @@ class ScheduleManager {
         }
     }
 
-    /// Dated-Blocks (2026-06-17): ONE-SHOT migration. The old future-store
+    /// Dated-Blocks (2026-06-17): ONE-SHOT migration, receipt-gated (Bug #3 — it
+    /// used to re-run on every pull). The old future-store
     /// (`coach_future_blocks.json`) held future-dated coach blocks locally because
     /// the backend was recurrence-only. Now that `/time_blocks` carries a `date`,
-    /// drain every staged block (that isn't already in `allBlocks`, and whose date
-    /// is today-or-later) into `allBlocks` + backend, then rename the file to
-    /// `.legacy.json` so it never runs again. Must run AFTER the first backend pull
-    /// populated `allBlocks` (called from `pullFromBackend`).
+    /// drain every staged block (not already in `allBlocks` by lowercased id, date
+    /// today-or-later) into `allBlocks` + backend ONCE.
+    ///
+    /// One-shot guarantees:
+    ///  • returns immediately if the receipt (`migration_future_blocks_v1.json`)
+    ///    exists — never re-runs across launches;
+    ///  • returns immediately if it already ran this launch;
+    ///  • only writes the receipt + renames the staged file → `.legacy.json` AFTER
+    ///    a CONFIRMED push (engine settled, server set non-empty as expected). If
+    ///    the push didn't confirm, leaves both the receipt-absence and the staged
+    ///    file so a later launch retries — never loses blocks.
+    ///
+    /// Must run AFTER the first backend pull populated `allBlocks` (called from
+    /// `pullFromBackend`).
     @MainActor
     private func drainFutureBlocksIntoBackend() async {
+        // Receipt present → already migrated, ever. Never run again.
+        if FileManager.default.fileExists(atPath: futureBlocksReceiptURL.path) { return }
+        // Already attempted this launch → don't re-enter (pull fires every 60s).
+        if futureBlocksDrainRanThisLaunch { return }
+        futureBlocksDrainRanThisLaunch = true
+
         let live = futureBlocksFileURL
-        guard FileManager.default.fileExists(atPath: live.path) else { return }
+        // No staged file → nothing to migrate; write the receipt so we never even
+        // look again. (A fresh install never had the legacy store.)
+        guard FileManager.default.fileExists(atPath: live.path) else {
+            writeFutureBlocksReceipt(migrated: 0)
+            return
+        }
+
         let staged = loadFutureBlocks()
         let today = Self.todayString()
-        // Only future-or-today rows that aren't already represented in allBlocks.
+        // Only future-or-today rows not already represented in allBlocks (by
+        // lowercased id — Bug #1: case-mismatched dedup re-migrated forever).
         let existingIds = Set(allBlocks.map { $0.id.lowercased() })
         let toMigrate = staged.filter { $0.date >= today && !existingIds.contains($0.id.lowercased()) }
         for var b in toMigrate {
@@ -903,28 +934,46 @@ class ScheduleManager {
             b.activeDays = [1, 2, 3, 4, 5, 6, 7]
             allBlocks.append(b)
         }
+
         let expectedCount = allBlocks.count
         if !toMigrate.isEmpty {
             projectTodayFromAllBlocks()
             recalculateState(forceCallback: true)
             requestPush()
             await awaitPushSettled()
-            // Confirm the push actually landed (engine settled + server set matches
-            // what we expected). Otherwise keep the file so a later run retries.
+            // Confirm the push actually landed (engine settled + set non-empty as
+            // expected). Otherwise DON'T write the receipt or retire the file —
+            // a later launch retries (futureBlocksDrainRanThisLaunch is per-launch).
             guard !pushInFlight && !pushDirty && allBlocks.count >= expectedCount else {
-                appDelegate?.postLog("📋 Drain push not yet confirmed — keeping staged file for retry")
+                appDelegate?.postLog("📋 Drain push not yet confirmed — keeping staged file + no receipt; will retry next launch")
                 return
             }
         }
-        // Retire the file (rename to legacy) — only reached when the push
-        // confirmed (or there was nothing to migrate). Recoverable on disk.
+
+        // Confirmed (or nothing to migrate): write the receipt, then retire the
+        // staged file → `.legacy.json`. Receipt is the authority; the rename is
+        // best-effort cleanup.
+        writeFutureBlocksReceipt(migrated: toMigrate.count)
         let legacy = live.deletingLastPathComponent().appendingPathComponent("coach_future_blocks.legacy.json")
         if !FileManager.default.fileExists(atPath: legacy.path) {
             try? FileManager.default.moveItem(at: live, to: legacy)
         } else {
             try? FileManager.default.removeItem(at: live)
         }
-        appDelegate?.postLog("📋 Drained \(toMigrate.count) staged future block(s) → backend; retired coach_future_blocks.json")
+        appDelegate?.postLog("📋 Drained \(toMigrate.count) staged future block(s) → backend; wrote receipt + retired coach_future_blocks.json")
+    }
+
+    /// Write the one-shot drain receipt. Its mere presence stops the drain forever.
+    @MainActor
+    private func writeFutureBlocksReceipt(migrated: Int) {
+        let receipt: [String: Any] = [
+            "version": 1,
+            "migrated_count": migrated,
+            "migrated_at": ISO8601DateFormatter().string(from: Date())
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted]) {
+            try? data.write(to: futureBlocksReceiptURL)
+        }
     }
 
     /// Await the serial push engine settling (no push in flight or queued).
