@@ -734,6 +734,15 @@ class ScheduleManager {
         let epoch = { pushEpoch += 1; return pushEpoch }()
         let dtos = allBlocks.map { dto(from: $0) }
 
+        // E — never push a transient-empty set over a known-non-empty account
+        // unless this is an explicit user clear (allowEmpty). Belt + suspenders to
+        // the backend's confirm_empty guard: a transient zero in allBlocks (e.g. a
+        // mid-sync glitch) must never wipe the account.
+        if dtos.isEmpty && lastServerSetNonEmpty && !allowEmpty {
+            appDelegate?.postLog("📋 skipping transient-empty push (server set non-empty, no explicit clear)")
+            return
+        }
+
         guard let saved = await backend.putTimeBlocks(dtos, confirmEmpty: allowEmpty) else {
             // Network/validation failure — leave state; a later requestPush or the
             // 60s pull recovers. (No stuck-flag: the engine already cleared dirty.)
