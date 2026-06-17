@@ -487,7 +487,8 @@ class ScheduleManager {
         reconcileStrictnessLevel()   // Calm-Down D2: level ↔ profiles consistency
         loadProfile()
         loadSchedule()
-        promoteFutureBlocksForToday()   // Coach-Period-Plan: pull due future blocks in
+        // Dated-Blocks: future blocks are now real backend rows; the legacy
+        // local-file drain runs after the first backend pull (pullFromBackend).
 
         // Start checking for block transitions every 10 seconds
         startBlockCheckTimer()
@@ -625,6 +626,9 @@ class ScheduleManager {
         recalculateState()
         renameLegacyScheduleFile()
         appDelegate?.postLog("📋 ScheduleManager pulled \(mapped.count) time blocks from backend (\(mapped.filter { $0.isOneOff }.count) dated)")
+        // Dated-Blocks: one-shot drain of any legacy locally-staged future blocks
+        // into backend now that allBlocks reflects the server set.
+        await drainFutureBlocksIntoBackend()
     }
 
     /// Dated-Blocks (2026-06-17): rebuild `todaySchedule.blocks` from `allBlocks`
@@ -733,31 +737,59 @@ class ScheduleManager {
         Task { await pushToBackend() }  // Spec 2
     }
 
-    /// Coach-Period-Plan (2026-06-17): add a block on a specific calendar date.
-    /// - date == today → routes to `addBlock` (fully live: auto-start, backend
-    ///   push, recalc).
-    /// - date > today → staged in the local future-blocks store, dormant until
-    ///   that day, when `promoteFutureBlocksForToday()` pulls it into the live
-    ///   schedule. (No backend push — `/time_blocks` is recurrence-based with no
-    ///   per-date dimension. TODO: dated backend blocks endpoint.)
+    /// Coach-Period-Plan (2026-06-17): add a one-off block on a specific calendar
+    /// date. Dated-Blocks: these are now REAL backend `time_blocks` rows carrying
+    /// a concrete `date` — no longer staged in a local file.
+    /// - date == today → also surfaces in today's projection (auto-start, recalc).
+    /// - date > today → lives in `allBlocks` dormant until its day, when the
+    ///   per-day projection (`blocks(forDate:)`) surfaces it. No special promotion
+    ///   step needed — it's a real row that comes back on every pull.
     /// - date < today → ignored (can't schedule the past).
+    /// All cases push the full `allBlocks` set to `/time_blocks`.
+    @MainActor
     func addBlock(_ block: FocusBlock, onDate date: String) {
         let today = Self.todayString()
-        if date == today {
-            var b = block; b.date = today
-            addBlock(b)
-        } else if date > today {
-            var b = block; b.date = date
-            var future = loadFutureBlocks()
-            future.append(b)
-            saveFutureBlocks(future)
-            appDelegate?.postLog("📋 Future block staged for \(date): \"\(block.title)\" \(block.startHour):\(String(format: "%02d", block.startMinute))")
-        } else {
+        guard date >= today else {
             appDelegate?.postLog("📋 Refused to add block for past date \(date)")
+            return
         }
+        var b = block
+        b.date = date                       // one-off, pinned to that calendar day
+        b.activeDays = [1, 2, 3, 4, 5, 6, 7] // ignored for one-offs, kept for wire shape
+        allBlocks.append(b)
+        if date == today {
+            projectTodayFromAllBlocks()
+            recalculateState(forceCallback: true)
+        }
+        appDelegate?.postLog("📋 Dated block added for \(date): \"\(block.title)\" \(block.startHour):\(String(format: "%02d", block.startMinute))")
+        Task { await pushAllBlocks() }
     }
 
-    // MARK: - Future-dated blocks (Coach-Period-Plan)
+    /// Dated-Blocks (2026-06-17): push the in-memory `allBlocks` set to backend
+    /// WITHOUT first folding today's projection back in (that path is for
+    /// dashboard edits to `todaySchedule.blocks`). Used by dated-block adds and
+    /// the future-store drain, which mutate `allBlocks` directly.
+    @MainActor
+    private func pushAllBlocks() async {
+        guard let backend = backend else { return }
+        let dtos: [BackendClient.TimeBlockDTO] = allBlocks.map { b in
+            BackendClient.TimeBlockDTO(
+                block_id: b.id, title: b.title,
+                block_type: b.blockType.rawValue,
+                intention_id: b.intentionId?.uuidString,
+                intensity: b.intensity.rawValue,
+                start_hour: b.startHour, start_minute: b.startMinute,
+                end_hour: b.endHour, end_minute: b.endMinute,
+                active_days: b.isRecurring ? b.activeDays : [1, 2, 3, 4, 5, 6, 7],
+                date: b.isOneOff ? b.date : nil,
+                enabled: true,
+                updated_at: nil
+            )
+        }
+        _ = await backend.putTimeBlocks(dtos)
+    }
+
+    // MARK: - Future-dated blocks drain (Coach-Period-Plan → Dated-Blocks migration)
 
     private func loadFutureBlocks() -> [FocusBlock] {
         guard FileManager.default.fileExists(atPath: futureBlocksFileURL.path) else { return [] }
@@ -770,32 +802,42 @@ class ScheduleManager {
         }
     }
 
-    private func saveFutureBlocks(_ blocks: [FocusBlock]) {
-        do {
-            let data = try JSONEncoder().encode(blocks)
-            try data.write(to: futureBlocksFileURL)
-        } catch {
-            appDelegate?.postLog("⚠️ ScheduleManager: failed to save future blocks: \(error)")
-        }
-    }
-
-    /// Promote any staged future blocks whose date == today into the live
-    /// schedule, and drop already-past staged blocks. Called on launch + on the
-    /// midnight-rollover reset in `recalculateState`.
-    func promoteFutureBlocksForToday() {
-        let today = Self.todayString()
+    /// Dated-Blocks (2026-06-17): ONE-SHOT migration. The old future-store
+    /// (`coach_future_blocks.json`) held future-dated coach blocks locally because
+    /// the backend was recurrence-only. Now that `/time_blocks` carries a `date`,
+    /// drain every staged block (that isn't already in `allBlocks`, and whose date
+    /// is today-or-later) into `allBlocks` + backend, then rename the file to
+    /// `.legacy.json` so it never runs again. Must run AFTER the first backend pull
+    /// populated `allBlocks` (called from `pullFromBackend`).
+    @MainActor
+    private func drainFutureBlocksIntoBackend() async {
+        let live = futureBlocksFileURL
+        guard FileManager.default.fileExists(atPath: live.path) else { return }
         let staged = loadFutureBlocks()
-        guard !staged.isEmpty else { return }
-        let due = staged.filter { $0.date == today }
-        let remaining = staged.filter { $0.date > today }   // drops past too
-        for var b in due {
-            b.date = today
-            addBlock(b)
+        let today = Self.todayString()
+        // Only future-or-today rows that aren't already represented in allBlocks.
+        let existingIds = Set(allBlocks.map { $0.id })
+        let toMigrate = staged.filter { $0.date >= today && !existingIds.contains($0.id) }
+        for var b in toMigrate {
+            // Pin as a real one-off; default active_days for wire shape.
+            if b.date.isEmpty { b.date = today }
+            b.activeDays = [1, 2, 3, 4, 5, 6, 7]
+            allBlocks.append(b)
         }
-        if due.count != 0 || remaining.count != staged.count {
-            saveFutureBlocks(remaining)
-            appDelegate?.postLog("📋 Promoted \(due.count) future block(s) into today; \(remaining.count) still staged")
+        if !toMigrate.isEmpty {
+            projectTodayFromAllBlocks()
+            recalculateState(forceCallback: true)
+            await pushAllBlocks()
         }
+        // Retire the file regardless (idempotent): rename to legacy so we never
+        // re-drain. Keeps the data recoverable on disk.
+        let legacy = live.deletingLastPathComponent().appendingPathComponent("coach_future_blocks.legacy.json")
+        if !FileManager.default.fileExists(atPath: legacy.path) {
+            try? FileManager.default.moveItem(at: live, to: legacy)
+        } else {
+            try? FileManager.default.removeItem(at: live)
+        }
+        appDelegate?.postLog("📋 Drained \(toMigrate.count) staged future block(s) → backend; retired coach_future_blocks.json")
     }
 
     /// Update an existing block
@@ -972,9 +1014,9 @@ class ScheduleManager {
             snoozeCount = 0
             appDelegate?.postLog("📋 Day transition: archived stale schedule for \(stale.date)")
             // Dated-Blocks: re-project the new day's blocks (recurring + dated-today)
-            // from the full backend set. Then drain any legacy staged future blocks.
+            // from the full backend set. Dated future rows surface automatically via
+            // the projection on their day — no promotion step needed.
             projectTodayFromAllBlocks()
-            promoteFutureBlocksForToday()
         }
 
         guard let schedule = todaySchedule, schedule.date == Self.todayString() else {
