@@ -52,3 +52,18 @@ Plus a `timezone` (IANA) column for correctness. This is the **minimal** extensi
 
 ## Open decision for Ameer
 **iPhone one-off enforcement: cron + APNs (recommended, lean, exact-date, best-effort) vs DeviceActivity emulation (robust app-killed, but cap-bound + flaky + more code)?**
+
+## Mac enforcement sanity (Step 4, implemented 2026-06-17)
+Audited the `recalculateState` → `onBlockChanged` enforcement path after making
+`todaySchedule.blocks` a projection of `allBlocks` (recurring-matching-today ∪
+dated-today):
+- `recalculateState` resolves `currentBlock` purely from `todaySchedule.blocks`
+  by `contains(minuteOfDay:)` — it never branches on recurring vs one-off, so
+  today's dated blocks drive sessions identically to recurring ones.
+- `AppDelegate.scheduleManager.onBlockChanged` consumes `(block, state)` only;
+  it has no recurring-only assumption.
+- `nextUpcomingBlock` / `remainingBlocks` / `todayBlockCount` all read
+  `todaySchedule.blocks` → automatically include today's dated blocks.
+- The only `activeDays` use in `AppDelegate` is `BedtimeConfig.activeDays`
+  (unrelated to `FocusBlock`).
+**Finding:** no code change needed for enforcement; the projection is sufficient.
