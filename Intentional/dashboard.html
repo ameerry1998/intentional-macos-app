@@ -2350,6 +2350,82 @@ body.theme-effects-warm::after {
 }
 .calendar-block-badge.badge-free { color: var(--block-free-time); }
 .calendar-block-badge.badge-deep { color: #f87171; }
+
+/* Dated-Blocks (2026-06-17): Day/Week view toggle + week grid */
+.schedule-view-toggle {
+  display: inline-flex;
+  margin-left: 10px;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.schedule-view-btn {
+  background: none; border: none;
+  color: rgba(255,255,255,0.5);
+  font-size: 12px; font-weight: 600;
+  padding: 4px 12px; cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.schedule-view-btn:hover { color: rgba(255,255,255,0.8); }
+.schedule-view-btn.active {
+  background: var(--accent-primary);
+  color: #fff;
+}
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+.week-day-col {
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 10px;
+  padding: 6px 6px 8px;
+  min-height: 220px;
+}
+.week-day-col.is-today {
+  border-color: var(--accent-primary);
+  background: rgba(var(--accent-primary-rgb), 0.06);
+}
+.week-day-header {
+  text-align: center;
+  font-size: 11px; font-weight: 700;
+  color: rgba(255,255,255,0.5);
+  text-transform: uppercase; letter-spacing: 0.5px;
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  cursor: pointer;
+}
+.week-day-col.is-today .week-day-header { color: var(--accent-primary); }
+.week-day-header .week-day-num { font-size: 15px; color: rgba(255,255,255,0.85); display:block; margin-top:1px; }
+.week-day-col.is-today .week-day-header .week-day-num { color: var(--accent-primary); }
+.week-block {
+  border-radius: 6px;
+  padding: 4px 6px;
+  margin-bottom: 4px;
+  border-left: 3px solid var(--block-focus);
+  background: linear-gradient(135deg, rgba(var(--accent-primary-rgb), 0.12), rgba(6, 182, 212, 0.06));
+  cursor: pointer;
+  overflow: hidden;
+}
+.week-block.deep-work {
+  background: rgba(var(--color-error-rgb), 0.2);
+  border-left-color: var(--block-deep-work);
+}
+.week-block.free-time {
+  background: rgba(var(--color-success-rgb), 0.12);
+  border-left-color: var(--block-free-time);
+}
+.week-block-time { font-size: 9px; color: rgba(255,255,255,0.45); }
+.week-block-title {
+  font-size: 11px; font-weight: 600;
+  color: rgba(255,255,255,0.85);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.week-block-oneoff { color: var(--accent-primary); font-size: 9px; font-weight: 700; }
+.week-day-empty { font-size: 10px; color: rgba(255,255,255,0.2); text-align: center; padding-top: 18px; }
 .calendar-block-resize {
   position: absolute;
   left: 0; right: 0;
@@ -5077,6 +5153,11 @@ body.theme-effects-warm::after {
           <span class="calendar-date-label" id="calendar-date-label">Today</span>
           <button id="calendar-nav-next" onclick="navigateScheduleDate(1)" style="visibility:hidden;">&rarr;</button>
         </div>
+        <!-- Dated-Blocks (2026-06-17): Day / Week view toggle -->
+        <div class="schedule-view-toggle" id="schedule-view-toggle">
+          <button id="schedule-view-day" class="schedule-view-btn active" onclick="setScheduleView('day')">Day</button>
+          <button id="schedule-view-week" class="schedule-view-btn" onclick="setScheduleView('week')">Week</button>
+        </div>
       </div>
       <div class="focus-calendar-header-right" id="calendar-add-buttons">
         <button class="btn-small" onclick="onPlanMyDay()" style="background:var(--accent-primary);color:#fff;border-color:var(--accent-primary);">&#x2726; Plan my day</button>
@@ -5087,6 +5168,10 @@ body.theme-effects-warm::after {
     </div>
     <div id="today-calendar-host">
       <div class="calendar-container" id="calendar-container"></div>
+    </div>
+    <!-- Dated-Blocks (2026-06-17): Week view (7 day-columns Mon–Sun), hidden by default -->
+    <div id="week-calendar-host" style="display:none;">
+      <div class="week-grid" id="week-grid"></div>
     </div>
 
     <!-- Focus Mode toggle removed 2026-05-15 — was redundant with schedule-based
@@ -13061,6 +13146,91 @@ window._scheduleForDateResult = function(data) {
   }
   updateDateNavUI();
 };
+
+// Dated-Blocks (2026-06-17): Day / Week view toggle.
+var scheduleViewMode = 'day';
+function setScheduleView(mode) {
+  scheduleViewMode = mode;
+  var dayBtn = document.getElementById('schedule-view-day');
+  var weekBtn = document.getElementById('schedule-view-week');
+  var dayHost = document.getElementById('today-calendar-host');
+  var weekHost = document.getElementById('week-calendar-host');
+  var dateNav = document.querySelector('.calendar-date-nav');
+  var addBtns = document.getElementById('calendar-add-buttons');
+  if (dayBtn) dayBtn.classList.toggle('active', mode === 'day');
+  if (weekBtn) weekBtn.classList.toggle('active', mode === 'week');
+  if (mode === 'week') {
+    if (dayHost) dayHost.style.display = 'none';
+    if (weekHost) weekHost.style.display = '';
+    if (dateNav) dateNav.style.visibility = 'hidden';
+    if (addBtns) addBtns.style.display = 'none';
+    requestWeekSchedule();
+  } else {
+    if (dayHost) dayHost.style.display = '';
+    if (weekHost) weekHost.style.display = 'none';
+    if (dateNav) dateNav.style.visibility = '';
+    if (addBtns) addBtns.style.display = '';
+    updateDateNavUI();
+  }
+}
+
+function requestWeekSchedule() {
+  // Anchor to the week containing the currently-viewed day (or today).
+  var anchor = calendarViewDate || getTodayString();
+  sendMessage({ type: 'GET_WEEK_SCHEDULE', weekStart: anchor });
+}
+
+window._weekScheduleResult = function(data) {
+  renderWeekSchedule((data && data.days) || []);
+};
+
+function renderWeekSchedule(days) {
+  var grid = document.getElementById('week-grid');
+  if (!grid) return;
+  var dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  var html = '';
+  days.forEach(function(day, idx) {
+    var parts = (day.date || '').split('-');
+    var dayNum = parts.length === 3 ? parseInt(parts[2], 10) : '';
+    html += '<div class="week-day-col' + (day.isToday ? ' is-today' : '') + '">';
+    html += '<div class="week-day-header" onclick="openDayFromWeek(\'' + day.date + '\')">' +
+            (dayNames[idx] || '') + '<span class="week-day-num">' + dayNum + '</span></div>';
+    var blocks = (day.blocks || []).slice().sort(function(a, b) {
+      return (a.startHour * 60 + a.startMinute) - (b.startHour * 60 + b.startMinute);
+    });
+    if (blocks.length === 0) {
+      html += '<div class="week-day-empty">—</div>';
+    } else {
+      blocks.forEach(function(block) {
+        var bt = block.blockType || (block.isFree ? 'freeTime' : 'focusHours');
+        var cls = bt === 'deepWork' ? 'deep-work' : bt === 'freeTime' ? 'free-time' : 'focus-hours';
+        var timeStr = formatFocusTime(block.startHour, block.startMinute) + ' – ' +
+                      formatFocusTime(block.endHour, block.endMinute);
+        html += '<div class="week-block ' + cls + '">' +
+                '<div class="week-block-title">' + escapeHtml(block.title || 'Untitled') +
+                (block.isOneOff ? ' <span class="week-block-oneoff">✦</span>' : '') + '</div>' +
+                '<div class="week-block-time">' + timeStr + '</div></div>';
+      });
+    }
+    html += '</div>';
+  });
+  grid.innerHTML = html;
+}
+
+// Tap a day header in week view → switch to Day view for that date.
+function openDayFromWeek(dateStr) {
+  if (!dateStr) return;
+  setScheduleView('day');
+  var today = getTodayString();
+  if (dateStr === today) {
+    calendarViewDate = null;
+    loadFocusState();
+  } else {
+    calendarViewDate = dateStr;
+    sendMessage({ type: 'GET_SCHEDULE_FOR_DATE', date: dateStr });
+  }
+  updateDateNavUI();
+}
 
 function updateDateNavUI() {
   var label = document.getElementById('calendar-date-label');

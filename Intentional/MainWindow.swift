@@ -590,6 +590,9 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         case "GET_SCHEDULE_FOR_DATE":
             handleGetScheduleForDate(body)
 
+        case "GET_WEEK_SCHEDULE":
+            handleGetWeekSchedule(body)
+
         case "GET_INSTALLED_APPS":
             handleGetInstalledApps()
 
@@ -2459,6 +2462,60 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
             }
         } else {
             callJS("window._scheduleForDateResult && window._scheduleForDateResult({ date: '\(dateString)', blocks: [], goals: [], dailyPlan: '' })")
+        }
+    }
+
+    /// Dated-Blocks (2026-06-17): return the current (or `weekStart`-anchored)
+    /// week Mon–Sun, each day's blocks projected from ScheduleManager.allBlocks
+    /// via `blocks(forDate:)` — i.e. recurring rows whose weekday matches ∪ dated
+    /// rows pinned to that date. Reuses the same block dict shape as
+    /// GET_SCHEDULE_FOR_DATE so the dashboard can render identically.
+    private func handleGetWeekSchedule(_ body: [String: Any]) {
+        guard let manager = appDelegate?.scheduleManager else {
+            callJS("window._weekScheduleResult && window._weekScheduleResult({ days: [] })")
+            return
+        }
+        // Anchor to Monday of the week containing `weekStart` (or today).
+        let anchor = (body["weekStart"] as? String)
+        let monday = AppDelegate.mondayOfWeek(containing: anchor)
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = TimeZone.current
+        let today = ScheduleManager.todayString()
+
+        var days: [[String: Any]] = []
+        if let mondayDate = df.date(from: monday) {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone.current
+            for offset in 0..<7 {
+                guard let dayDate = cal.date(byAdding: .day, value: offset, to: mondayDate) else { continue }
+                let dateStr = df.string(from: dayDate)
+                let blocks = manager.blocks(forDate: dateStr).map { block -> [String: Any] in
+                    return [
+                        "id": block.id,
+                        "title": block.title,
+                        "description": block.description,
+                        "startHour": block.startHour,
+                        "startMinute": block.startMinute,
+                        "endHour": block.endHour,
+                        "endMinute": block.endMinute,
+                        "blockType": block.blockType.rawValue,
+                        "isFree": block.isFree,
+                        "isOneOff": block.isOneOff
+                    ]
+                }
+                days.append([
+                    "date": dateStr,
+                    "isToday": dateStr == today,
+                    "blocks": blocks
+                ])
+            }
+        }
+        let result: [String: Any] = ["weekStart": monday, "days": days]
+        if let data = try? JSONSerialization.data(withJSONObject: result),
+           let json = String(data: data, encoding: .utf8) {
+            callJS("window._weekScheduleResult && window._weekScheduleResult(\(json))")
         }
     }
 
