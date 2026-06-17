@@ -33,6 +33,12 @@ class ScheduleManager {
         // Spec 2: intensity mirrors blockType today; preserved as separate field so the
         // semantic axis (deep_work vs focus_hours) is decoupled from legacy block_type.
         var intensity: BlockType
+        /// Coach-Period-Plan (2026-06-17): the calendar day this block lives on
+        /// ("yyyy-MM-dd"). Tolerant: legacy blocks (no date) decode to today, and
+        /// blocks in `todaySchedule` are all today's by construction. Carried so
+        /// multi-day plans can stage FUTURE blocks (see ScheduleManager's
+        /// future-dated store) and so a block can be matched back to a Weekly Goal.
+        var date: String
 
         /// Backwards compat (Spec 2: .freeTime removed; always false for new blocks).
         /// Old extension code paths that branch on isFree no longer trigger.
@@ -40,12 +46,12 @@ class ScheduleManager {
 
         // Custom coding to migrate legacy `isFree` → `blockType`
         enum CodingKeys: String, CodingKey {
-            case id, title, description, startHour, startMinute, endHour, endMinute, blockType, isFree, ignoreProfile, intentionId, intensity
+            case id, title, description, startHour, startMinute, endHour, endMinute, blockType, isFree, ignoreProfile, intentionId, intensity, date
         }
 
         init(id: String, title: String, description: String, startHour: Int, startMinute: Int,
              endHour: Int, endMinute: Int, blockType: BlockType, ignoreProfile: Bool = false,
-             intentionId: UUID? = nil, intensity: BlockType? = nil) {
+             intentionId: UUID? = nil, intensity: BlockType? = nil, date: String? = nil) {
             self.id = id
             self.title = title
             self.description = description
@@ -57,6 +63,7 @@ class ScheduleManager {
             self.ignoreProfile = ignoreProfile
             self.intentionId = intentionId
             self.intensity = intensity ?? blockType
+            self.date = date ?? ScheduleManager.todayString()
         }
 
         init(from decoder: Decoder) throws {
@@ -88,6 +95,8 @@ class ScheduleManager {
             // Spec 2: tolerate missing keys for forward-compat with old JSON
             intentionId = try? container.decodeIfPresent(UUID.self, forKey: .intentionId)
             intensity = (try? container.decodeIfPresent(BlockType.self, forKey: .intensity)) ?? blockType
+            // Coach-Period-Plan: tolerate missing date (legacy blocks) → today.
+            date = (try? container.decodeIfPresent(String.self, forKey: .date)) ?? ScheduleManager.todayString()
         }
 
         func encode(to encoder: Encoder) throws {
@@ -103,6 +112,7 @@ class ScheduleManager {
             try container.encode(ignoreProfile, forKey: .ignoreProfile)
             try container.encodeIfPresent(intentionId, forKey: .intentionId)
             try container.encode(intensity, forKey: .intensity)
+            try container.encode(date, forKey: .date)
         }
 
         /// Start time as minutes from midnight
@@ -409,6 +419,11 @@ class ScheduleManager {
     private let scheduleFileURL: URL
     private let settingsFileURL: URL
     private let historyFileURL: URL
+    /// Coach-Period-Plan (2026-06-17): FUTURE-dated blocks (date > today) staged
+    /// by multi-day plans. Promoted into `todaySchedule` when their day arrives.
+    /// Local-only — the backend `/time_blocks` API is recurrence-based and has
+    /// no per-date dimension, so we can't push these to backend yet (TODO).
+    private let futureBlocksFileURL: URL
 
     /// Calendar zoom level (px per hour): 42 (default) → 140 (max)
     private(set) var calendarZoom: Int = 42
@@ -438,11 +453,13 @@ class ScheduleManager {
         scheduleFileURL = dir.appendingPathComponent("daily_schedule.json")
         settingsFileURL = dir.appendingPathComponent("focus_settings.json")
         historyFileURL = dir.appendingPathComponent("schedule_history.json")
+        futureBlocksFileURL = dir.appendingPathComponent("coach_future_blocks.json")
 
         loadSettings()
         reconcileStrictnessLevel()   // Calm-Down D2: level ↔ profiles consistency
         loadProfile()
         loadSchedule()
+        promoteFutureBlocksForToday()   // Coach-Period-Plan: pull due future blocks in
 
         // Start checking for block transitions every 10 seconds
         startBlockCheckTimer()
@@ -652,6 +669,71 @@ class ScheduleManager {
         Task { await pushToBackend() }  // Spec 2
     }
 
+    /// Coach-Period-Plan (2026-06-17): add a block on a specific calendar date.
+    /// - date == today → routes to `addBlock` (fully live: auto-start, backend
+    ///   push, recalc).
+    /// - date > today → staged in the local future-blocks store, dormant until
+    ///   that day, when `promoteFutureBlocksForToday()` pulls it into the live
+    ///   schedule. (No backend push — `/time_blocks` is recurrence-based with no
+    ///   per-date dimension. TODO: dated backend blocks endpoint.)
+    /// - date < today → ignored (can't schedule the past).
+    func addBlock(_ block: FocusBlock, onDate date: String) {
+        let today = Self.todayString()
+        if date == today {
+            var b = block; b.date = today
+            addBlock(b)
+        } else if date > today {
+            var b = block; b.date = date
+            var future = loadFutureBlocks()
+            future.append(b)
+            saveFutureBlocks(future)
+            appDelegate?.postLog("📋 Future block staged for \(date): \"\(block.title)\" \(block.startHour):\(String(format: "%02d", block.startMinute))")
+        } else {
+            appDelegate?.postLog("📋 Refused to add block for past date \(date)")
+        }
+    }
+
+    // MARK: - Future-dated blocks (Coach-Period-Plan)
+
+    private func loadFutureBlocks() -> [FocusBlock] {
+        guard FileManager.default.fileExists(atPath: futureBlocksFileURL.path) else { return [] }
+        do {
+            let data = try Data(contentsOf: futureBlocksFileURL)
+            return try JSONDecoder().decode([FocusBlock].self, from: data)
+        } catch {
+            appDelegate?.postLog("⚠️ ScheduleManager: failed to load future blocks: \(error)")
+            return []
+        }
+    }
+
+    private func saveFutureBlocks(_ blocks: [FocusBlock]) {
+        do {
+            let data = try JSONEncoder().encode(blocks)
+            try data.write(to: futureBlocksFileURL)
+        } catch {
+            appDelegate?.postLog("⚠️ ScheduleManager: failed to save future blocks: \(error)")
+        }
+    }
+
+    /// Promote any staged future blocks whose date == today into the live
+    /// schedule, and drop already-past staged blocks. Called on launch + on the
+    /// midnight-rollover reset in `recalculateState`.
+    func promoteFutureBlocksForToday() {
+        let today = Self.todayString()
+        let staged = loadFutureBlocks()
+        guard !staged.isEmpty else { return }
+        let due = staged.filter { $0.date == today }
+        let remaining = staged.filter { $0.date > today }   // drops past too
+        for var b in due {
+            b.date = today
+            addBlock(b)
+        }
+        if due.count != 0 || remaining.count != staged.count {
+            saveFutureBlocks(remaining)
+            appDelegate?.postLog("📋 Promoted \(due.count) future block(s) into today; \(remaining.count) still staged")
+        }
+    }
+
     /// Update an existing block
     func updateBlock(_ block: FocusBlock) {
         guard var schedule = todaySchedule,
@@ -825,6 +907,8 @@ class ScheduleManager {
             snoozeUntil = nil
             snoozeCount = 0
             appDelegate?.postLog("📋 Day transition: archived stale schedule for \(stale.date)")
+            // Coach-Period-Plan: pull in any staged blocks for the new day.
+            promoteFutureBlocksForToday()
         }
 
         guard let schedule = todaySchedule, schedule.date == Self.todayString() else {

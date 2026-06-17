@@ -2221,12 +2221,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 targetMinutes: proposed.targetMinutes > 0 ? proposed.targetMinutes : nil)
         }
 
-        // Accept the whole-day plan: create an auto-starting scheduled block per
-        // checked session, then dismiss the chat. The current/next block starts
-        // automatically via the existing onBlockChanged wiring. Report once.
-        chat.onAcceptPlan = { [weak self] sessions in
+        // Accept the plan. single_day → existing day-blocks path (unchanged).
+        // multi_day → create-or-update a Weekly Goal (Intention), then create
+        // one dated block per checked session bound to that goal. Report once.
+        chat.onAcceptPlan = { [weak self, weak chat] sessions in
             self?.focusMonitor?.deepWorkTimerController?.dismissCoachChat()
-            self?.createScheduledBlocksFromPlan(sessions)
+            if let chat = chat,
+               chat.proposedPlan?.horizon == .multiDay,
+               let goal = chat.proposedPlan?.weeklyGoal {
+                let why = chat.weeklyGoalWhy.trimmingCharacters(in: .whitespacesAndNewlines)
+                let monthlyId: UUID? = (chat.monthlyLinkConfirmed == true)
+                    ? goal.suggestedMonthlyGoalId : nil
+                self?.acceptMultiDayPlan(goal: goal, why: why,
+                                         monthlyGoalId: monthlyId, sessions: sessions)
+            } else {
+                self?.createScheduledBlocksFromPlan(sessions)
+            }
             if let id = decisionId {
                 self?.postCoachDecisionOutcome(id, "tapped_start")
             }
@@ -2579,6 +2589,170 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         mainWindowController?.pushScheduleUpdate()
         postLog("🧭 Coach plan: created \(created) scheduled block(s) from confirmed day plan")
+    }
+
+    /// Coach-Period-Plan multi_day confirm. Create-or-update a Weekly Goal
+    /// (Intention) for the plan's week, then create one DATED block per checked
+    /// session, each bound to that goal.
+    ///
+    /// Dedup by (title, weekOf): if an active Intention with the same name + the
+    /// same `week_of` already exists, we UPDATE it (don't duplicate). Otherwise
+    /// we create a new one.
+    ///
+    /// DEADLINE STORAGE: `Intention` has no `deadline` field and we're not
+    /// adding a backend migration tonight. We stash it in `outcome` as a clearly
+    /// marked suffix ("[deadline: yyyy-MM-dd]") AND in a small local cache keyed
+    /// by intentionId (`coach_goal_deadlines.json`) so Spec 4 reminders can read
+    /// it without parsing prose. TODO: promote to a real backend column.
+    @MainActor
+    private func acceptMultiDayPlan(goal: BackendClient.CoachWeeklyGoal,
+                                    why: String,
+                                    monthlyGoalId: UUID?,
+                                    sessions: [BackendClient.CoachPlanSession]) {
+        // weekOf = Monday of the FIRST session's week (sessions are date-ordered
+        // by the confirm UI). Fall back to today's week if no sessions.
+        let weekRefDate = sessions.first?.date
+        let weekOf = Self.mondayOfWeek(containing: weekRefDate)
+
+        // Compose outcome: the user's "why" + a machine-readable deadline tag.
+        let intent = why.isEmpty ? goal.why : why
+        var outcomeText = intent
+        if let dl = goal.deadline {
+            let tag = "[deadline: \(dl)]"
+            outcomeText = outcomeText.isEmpty ? tag : "\(outcomeText)\n\(tag)"
+        }
+
+        Task { [weak self] in
+            guard let self = self else { return }
+
+            // Dedup: find an active goal with the same name + same week.
+            let existing = await IntentionStore.shared.active().first {
+                $0.name.lowercased() == goal.title.lowercased() && $0.weekOf == weekOf
+            }
+
+            var resolvedGoalId: UUID? = nil
+            do {
+                if let ex = existing {
+                    var upd = IntentionUpdatePayload(
+                        name: ex.name,
+                        description: ex.description,
+                        colorHex: ex.colorHex,
+                        icon: ex.icon,
+                        macWebsites: ex.macWebsites,
+                        macBundleIds: ex.macBundleIds,
+                        iosAppTokensB64: ex.iosAppTokensB64,
+                        iosCategoryTokensB64: ex.iosCategoryTokensB64,
+                        version: ex.version)
+                    upd.outcome = outcomeText
+                    upd.status = .inProgress
+                    upd.weeklyTargetHours = goal.targetHours
+                    upd.intentText = String(intent.prefix(140))
+                    upd.aiScoringEnabled = ex.aiScoringEnabled
+                    upd.allowWebsites = ex.allowWebsites
+                    upd.allowBundleIds = ex.allowBundleIds
+                    upd.monthlyGoalId = monthlyGoalId ?? ex.monthlyGoalId
+                    upd.weekOf = weekOf
+                    let saved = try await IntentionStore.shared.update(id: ex.id, payload: upd)
+                    resolvedGoalId = saved.id
+                } else {
+                    var payload = IntentionCreatePayload(
+                        name: String(goal.title.prefix(60)),
+                        description: nil,
+                        colorHex: nil,
+                        icon: nil,
+                        macWebsites: [],
+                        macBundleIds: [],
+                        iosAppTokensB64: nil,
+                        iosCategoryTokensB64: nil)
+                    payload.outcome = outcomeText
+                    payload.status = .inProgress
+                    payload.weeklyTargetHours = goal.targetHours
+                    payload.intentText = String(intent.prefix(140))
+                    payload.aiScoringEnabled = true
+                    payload.monthlyGoalId = monthlyGoalId
+                    payload.weekOf = weekOf
+                    let created = try await IntentionStore.shared.create(payload)
+                    resolvedGoalId = created.id
+                }
+            } catch {
+                self.postLog("🧭 Coach multi_day: weekly-goal create/update failed: \(error)")
+            }
+
+            // Persist the deadline locally keyed by goal id (Spec 4 reminders).
+            if let gid = resolvedGoalId, let dl = goal.deadline {
+                self.saveCoachGoalDeadline(goalId: gid, deadline: dl)
+            }
+
+            await MainActor.run {
+                self.createDatedBlocksFromPlan(sessions, intentionId: resolvedGoalId)
+                self.postLog("🧭 Coach multi_day: goal \(resolvedGoalId?.uuidString.prefix(8) ?? "nil") target \(goal.targetHours)h weekOf \(weekOf), \(sessions.count) session(s)")
+            }
+        }
+    }
+
+    /// Create one DATED block per session, bound to `intentionId`. Today's
+    /// sessions go live immediately; future sessions are staged in
+    /// ScheduleManager's future-blocks store and promoted on their day.
+    @MainActor
+    private func createDatedBlocksFromPlan(_ sessions: [BackendClient.CoachPlanSession],
+                                           intentionId: UUID?) {
+        guard let sm = scheduleManager else {
+            postLog("🧭 Coach plan: schedule manager unavailable — cannot create dated blocks")
+            return
+        }
+        for s in sessions {
+            let startTotal = s.startHour * 60 + s.startMinute
+            let endTotal = min(startTotal + s.durationMinutes, 23 * 60 + 59)
+            let block = ScheduleManager.FocusBlock(
+                id: UUID().uuidString,
+                title: s.title,
+                description: s.intentText,
+                startHour: s.startHour,
+                startMinute: s.startMinute,
+                endHour: endTotal / 60,
+                endMinute: endTotal % 60,
+                blockType: .focusHours,
+                ignoreProfile: false,
+                intentionId: intentionId,
+                intensity: .focusHours,
+                date: s.date)
+            sm.addBlock(block, onDate: s.date)
+        }
+        mainWindowController?.pushScheduleUpdate()
+    }
+
+    /// Monday (yyyy-MM-dd) of the ISO week containing `dateString` (or today if
+    /// nil/unparseable). Used for an Intention's `weekOf`.
+    static func mondayOfWeek(containing dateString: String?) -> String {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = TimeZone.current
+        let base = dateString.flatMap { df.date(from: $0) } ?? Date()
+        var cal = Calendar(identifier: .iso8601)
+        cal.timeZone = TimeZone.current
+        let comps = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: base)
+        let monday = cal.date(from: comps) ?? base
+        return df.string(from: monday)
+    }
+
+    /// Local deadline cache (Spec 4). Keyed by intention id → "yyyy-MM-dd".
+    private var coachGoalDeadlinesURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("Intentional")
+        return dir.appendingPathComponent("coach_goal_deadlines.json")
+    }
+
+    private func saveCoachGoalDeadline(goalId: UUID, deadline: String) {
+        var map: [String: String] = [:]
+        if let data = try? Data(contentsOf: coachGoalDeadlinesURL),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            map = decoded
+        }
+        map[goalId.uuidString] = deadline
+        if let data = try? JSONEncoder().encode(map) {
+            try? data.write(to: coachGoalDeadlinesURL)
+        }
     }
 
     func startFocusSession(profileIds: [UUID], intention: String?, aiEnabled: Bool, triggeredByPuck: Bool) {
