@@ -597,6 +597,13 @@ class ScheduleManager {
     @MainActor
     func pullFromBackend() async {
         guard let backend = backend else { return }
+        // If we have local block changes not yet confirmed on the server, RETRY
+        // the push instead of pulling — a pull here would overwrite `allBlocks`
+        // and WIPE the unsynced blocks (the dated-blocks-vanish bug).
+        if pendingPush {
+            await pushToBackend()
+            return
+        }
         guard let dtos = await backend.getTimeBlocks() else {
             // Network failure — keep local state, will retry next tick
             return
@@ -608,7 +615,7 @@ class ScheduleManager {
             // Backend `date` nil → recurring (""); concrete string → one-off.
             let oneOffDate = (dto.date?.isEmpty == false) ? dto.date : nil
             return FocusBlock(
-                id: dto.block_id,
+                id: dto.block_id.lowercased(),
                 title: dto.title,
                 description: "",
                 startHour: dto.start_hour, startMinute: dto.start_minute,
@@ -666,27 +673,57 @@ class ScheduleManager {
         allBlocks = untouched + todays
     }
 
-    /// Push the FULL block set to `/time_blocks` (atomic replace). Each row carries
-    /// its one-off `date` (nil when recurring) + `active_days`.
+    /// True while there are local block changes not yet CONFIRMED on the backend.
+    /// While set, `pullFromBackend` retries the push instead of overwriting
+    /// `allBlocks` — otherwise the 2s pull lands between a local add and its
+    /// push-confirm and WIPES the unsynced blocks (the dated-blocks-vanish bug).
+    private var pendingPush = false
+
+    /// Map a backend DTO → FocusBlock (one-off `date` nil → "" recurring).
+    private func block(from dto: BackendClient.TimeBlockDTO) -> FocusBlock {
+        let intensity = BlockType(rawValue: dto.intensity) ?? .deepWork
+        let oneOffDate = (dto.date?.isEmpty == false) ? dto.date : nil
+        return FocusBlock(
+            id: dto.block_id.lowercased(), title: dto.title, description: "",
+            startHour: dto.start_hour, startMinute: dto.start_minute,
+            endHour: dto.end_hour, endMinute: dto.end_minute,
+            blockType: intensity, ignoreProfile: false,
+            intentionId: dto.intention_id.flatMap { UUID(uuidString: $0) },
+            intensity: intensity, date: oneOffDate, activeDays: dto.active_days
+        )
+    }
+
+    private func dto(from b: FocusBlock) -> BackendClient.TimeBlockDTO {
+        BackendClient.TimeBlockDTO(
+            block_id: b.id.lowercased(), title: b.title,
+            block_type: b.blockType.rawValue,
+            intention_id: b.intentionId?.uuidString,
+            intensity: b.intensity.rawValue,
+            start_hour: b.startHour, start_minute: b.startMinute,
+            end_hour: b.endHour, end_minute: b.endMinute,
+            active_days: b.isRecurring ? b.activeDays : [1, 2, 3, 4, 5, 6, 7],
+            date: b.isOneOff ? b.date : nil,
+            enabled: true, updated_at: nil
+        )
+    }
+
+    /// Push the FULL block set to `/time_blocks` (atomic replace) and ADOPT the
+    /// confirmed server response as the new `allBlocks` — so a racing pull can't
+    /// un-persist a just-added block. On network failure, `pendingPush` stays set
+    /// and the next pull tick retries instead of pulling.
     @MainActor
     func pushToBackend() async {
         guard let backend = backend else { return }
         syncTodayIntoAllBlocks()
-        let dtos: [BackendClient.TimeBlockDTO] = allBlocks.map { b in
-            BackendClient.TimeBlockDTO(
-                block_id: b.id, title: b.title,
-                block_type: b.blockType.rawValue,
-                intention_id: b.intentionId?.uuidString,
-                intensity: b.intensity.rawValue,
-                start_hour: b.startHour, start_minute: b.startMinute,
-                end_hour: b.endHour, end_minute: b.endMinute,
-                active_days: b.isRecurring ? b.activeDays : [1, 2, 3, 4, 5, 6, 7],
-                date: b.isOneOff ? b.date : nil,
-                enabled: true,
-                updated_at: nil
-            )
+        pendingPush = true
+        let dtos = allBlocks.map { dto(from: $0) }
+        if let saved = await backend.putTimeBlocks(dtos) {
+            allBlocks = saved.map { block(from: $0) }
+            pendingPush = false
+            projectTodayFromAllBlocks()
+            recalculateState()
         }
-        _ = await backend.putTimeBlocks(dtos)
+        // else: push failed — keep pendingPush; the pull tick retries.
     }
 
     /// Move legacy `daily_schedule.json` → `daily_schedule.legacy.json` after first successful pull.
@@ -716,7 +753,7 @@ class ScheduleManager {
         saveSchedule()
         recalculateState(forceCallback: true)
         appDelegate?.postLog("📋 Schedule set: \(blocks.count) blocks, \(goals.count) goals")
-        Task { await pushToBackend() }  // Spec 2
+        pendingPush = true; Task { await pushToBackend() }  // Spec 2
     }
 
     /// Add a single block to today's schedule (e.g., "Quick: free block" from extension)
@@ -734,7 +771,7 @@ class ScheduleManager {
         saveSchedule()
         recalculateState(forceCallback: true)
         appDelegate?.postLog("📋 Block added: \"\(block.title)\" \(block.startHour):\(String(format: "%02d", block.startMinute))–\(block.endHour):\(String(format: "%02d", block.endMinute))")
-        Task { await pushToBackend() }  // Spec 2
+        pendingPush = true; Task { await pushToBackend() }  // Spec 2
     }
 
     /// Coach-Period-Plan (2026-06-17): add a one-off block on a specific calendar
@@ -762,31 +799,19 @@ class ScheduleManager {
             recalculateState(forceCallback: true)
         }
         appDelegate?.postLog("📋 Dated block added for \(date): \"\(block.title)\" \(block.startHour):\(String(format: "%02d", block.startMinute))")
-        Task { await pushAllBlocks() }
+        pendingPush = true; Task { await pushAllBlocks() }
     }
 
     /// Dated-Blocks (2026-06-17): push the in-memory `allBlocks` set to backend
     /// WITHOUT first folding today's projection back in (that path is for
     /// dashboard edits to `todaySchedule.blocks`). Used by dated-block adds and
     /// the future-store drain, which mutate `allBlocks` directly.
+    /// Dated-block adds + the drain mutate `allBlocks` directly, then push.
+    /// Unified onto `pushToBackend` (authoritative + pendingPush-guarded) so all
+    /// writes go through one race-safe path.
     @MainActor
     private func pushAllBlocks() async {
-        guard let backend = backend else { return }
-        let dtos: [BackendClient.TimeBlockDTO] = allBlocks.map { b in
-            BackendClient.TimeBlockDTO(
-                block_id: b.id, title: b.title,
-                block_type: b.blockType.rawValue,
-                intention_id: b.intentionId?.uuidString,
-                intensity: b.intensity.rawValue,
-                start_hour: b.startHour, start_minute: b.startMinute,
-                end_hour: b.endHour, end_minute: b.endMinute,
-                active_days: b.isRecurring ? b.activeDays : [1, 2, 3, 4, 5, 6, 7],
-                date: b.isOneOff ? b.date : nil,
-                enabled: true,
-                updated_at: nil
-            )
-        }
-        _ = await backend.putTimeBlocks(dtos)
+        await pushToBackend()
     }
 
     // MARK: - Future-dated blocks drain (Coach-Period-Plan → Dated-Blocks migration)
@@ -816,8 +841,8 @@ class ScheduleManager {
         let staged = loadFutureBlocks()
         let today = Self.todayString()
         // Only future-or-today rows that aren't already represented in allBlocks.
-        let existingIds = Set(allBlocks.map { $0.id })
-        let toMigrate = staged.filter { $0.date >= today && !existingIds.contains($0.id) }
+        let existingIds = Set(allBlocks.map { $0.id.lowercased() })
+        let toMigrate = staged.filter { $0.date >= today && !existingIds.contains($0.id.lowercased()) }
         for var b in toMigrate {
             // Pin as a real one-off; default active_days for wire shape.
             if b.date.isEmpty { b.date = today }
@@ -827,10 +852,16 @@ class ScheduleManager {
         if !toMigrate.isEmpty {
             projectTodayFromAllBlocks()
             recalculateState(forceCallback: true)
-            await pushAllBlocks()
+            await pushToBackend()
+            // Retire the file ONLY once the push CONFIRMED (pendingPush cleared);
+            // otherwise keep it so the next pull tick retries — never lose blocks.
+            guard !pendingPush else {
+                appDelegate?.postLog("📋 Drain push not yet confirmed — keeping staged file for retry")
+                return
+            }
         }
-        // Retire the file regardless (idempotent): rename to legacy so we never
-        // re-drain. Keeps the data recoverable on disk.
+        // Retire the file (rename to legacy) — only reached when the push
+        // confirmed (or there was nothing to migrate). Recoverable on disk.
         let legacy = live.deletingLastPathComponent().appendingPathComponent("coach_future_blocks.legacy.json")
         if !FileManager.default.fileExists(atPath: legacy.path) {
             try? FileManager.default.moveItem(at: live, to: legacy)
@@ -843,21 +874,22 @@ class ScheduleManager {
     /// Update an existing block
     func updateBlock(_ block: FocusBlock) {
         guard var schedule = todaySchedule,
-              let index = schedule.blocks.firstIndex(where: { $0.id == block.id }) else { return }
+              let index = schedule.blocks.firstIndex(where: { $0.id.lowercased() == block.id.lowercased() }) else { return }
         schedule.blocks[index] = block
         schedule.blocks.sort { $0.startMinutes < $1.startMinutes }
         todaySchedule = schedule
         saveSchedule()
         recalculateState(forceCallback: true)
-        Task { await pushToBackend() }  // Spec 2
+        pendingPush = true; Task { await pushToBackend() }  // Spec 2
     }
 
     /// Remove a block
     func removeBlock(id: String) {
-        todaySchedule?.blocks.removeAll { $0.id == id }
+        let target = id.lowercased()
+        todaySchedule?.blocks.removeAll { $0.id.lowercased() == target }
         saveSchedule()
         recalculateState(forceCallback: true)
-        Task { await pushToBackend() }  // Spec 2
+        pendingPush = true; Task { await pushToBackend() }  // Spec 2
     }
 
     /// Spec 3 (May 2026): set the bound Intention for a block by id. No-op if block
@@ -866,7 +898,7 @@ class ScheduleManager {
     @MainActor
     func setBlockIntention(blockId: String, intentionId: UUID?) async {
         guard var schedule = todaySchedule,
-              let idx = schedule.blocks.firstIndex(where: { $0.id == blockId }) else { return }
+              let idx = schedule.blocks.firstIndex(where: { $0.id.lowercased() == blockId.lowercased() }) else { return }
         schedule.blocks[idx].intentionId = intentionId
         todaySchedule = schedule
         saveSchedule()
@@ -877,7 +909,7 @@ class ScheduleManager {
     /// Used by the block start ritual's "+15 min" button.
     func pushBlockBack(id: String, minutes: Int = 15) {
         guard var schedule = todaySchedule,
-              let index = schedule.blocks.firstIndex(where: { $0.id == id }) else { return }
+              let index = schedule.blocks.firstIndex(where: { $0.id.lowercased() == id.lowercased() }) else { return }
         var block = schedule.blocks[index]
         let newStartMinutes = block.startMinutes + minutes
         block = FocusBlock(
@@ -899,7 +931,7 @@ class ScheduleManager {
         saveSchedule()
         recalculateState(forceCallback: true)
         appDelegate?.postLog("📋 Block \"\(block.title)\" pushed back \(minutes) min → \(block.startHour):\(String(format: "%02d", block.startMinute))")
-        Task { await pushToBackend() }  // Spec 2
+        pendingPush = true; Task { await pushToBackend() }  // Spec 2
     }
 
     /// Snooze the morning planning prompt (30 min, up to 3 times)

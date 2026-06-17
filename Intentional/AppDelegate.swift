@@ -2744,7 +2744,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let endHour = endTotal / 60
             let endMinute = endTotal % 60
             let block = ScheduleManager.FocusBlock(
-                id: UUID().uuidString,
+                id: UUID().uuidString.lowercased(),
                 title: s.title,
                 description: s.intentText,   // carries the AI-scoring intent
                 startHour: s.startHour,
@@ -2875,7 +2875,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let startTotal = s.startHour * 60 + s.startMinute
             let endTotal = min(startTotal + s.durationMinutes, 23 * 60 + 59)
             let block = ScheduleManager.FocusBlock(
-                id: UUID().uuidString,
+                id: UUID().uuidString.lowercased(),
                 title: s.title,
                 description: s.intentText,
                 startHour: s.startHour,
@@ -2962,7 +2962,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let now = Date()
             let cal = Calendar.current
             let block = ScheduleManager.FocusBlock(
-                id: UUID().uuidString,
+                id: UUID().uuidString.lowercased(),
                 title: intention!,
                 description: "",
                 startHour: cal.component(.hour, from: now),
@@ -2990,7 +2990,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let now = Date()
         let cal = Calendar.current
         let synthetic = ScheduleManager.FocusBlock(
-            id: UUID().uuidString,
+            id: UUID().uuidString.lowercased(),
             title: period?.intention ?? "Focus",
             description: "",
             startHour: cal.component(.hour, from: now),

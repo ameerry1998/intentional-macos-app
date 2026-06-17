@@ -2409,7 +2409,7 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
             // Spec 3 (May 2026): tolerate intentionId from the picker
             let intentionId: UUID? = (dict["intentionId"] as? String).flatMap { UUID(uuidString: $0) }
             return ScheduleManager.FocusBlock(
-                id: dict["id"] as? String ?? UUID().uuidString,
+                id: (dict["id"] as? String ?? UUID().uuidString).lowercased(),
                 title: title,
                 description: dict["description"] as? String ?? "",
                 startHour: startHour,
@@ -3747,7 +3747,7 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                     self.callJS("window._scheduledSessionCreated && window._scheduledSessionCreated({status:'error', reason:'Schedule manager unavailable'})")
                     return
                 }
-                let newId = UUID().uuidString
+                let newId = UUID().uuidString.lowercased()
                 let newBlock = ScheduleManager.FocusBlock(
                     id: newId,
                     title: finalTitle,

@@ -4523,7 +4523,7 @@ class FocusMonitor {
         _ = isFree  // unused now; retained in signature for legacy callers
 
         let block = ScheduleManager.FocusBlock(
-            id: UUID().uuidString,
+            id: UUID().uuidString.lowercased(),
             title: title,
             description: "",
             startHour: startHour,
