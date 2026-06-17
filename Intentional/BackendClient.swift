@@ -2288,6 +2288,10 @@ class BackendClient {
         if let chatId = chatId, !chatId.isEmpty {
             body["chat_id"] = chatId
         }
+        // Send the device's IANA timezone so the backend dates the plan in the
+        // SAME calendar day the Mac uses — otherwise a near-midnight "today"
+        // session can land a day off and get rejected as past on create.
+        body["timezone"] = TimeZone.current.identifier
 
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)

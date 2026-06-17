@@ -398,30 +398,36 @@ struct CoachChatView: View {
     // MARK: multi_day — Weekly-Goal header card + day-grouped editable sessions.
 
     private func multiDayPlanSection(_ plan: BackendClient.CoachProposedPlan) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                if let goal = plan.weeklyGoal {
-                    weeklyGoalCard(goal)
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let goal = plan.weeklyGoal {
+                        weeklyGoalCard(goal)
+                    }
 
-                // Group sessions by date, ordered by date then by start time.
-                let groups = dayGroups(plan)
-                ForEach(groups, id: \.0) { date, indices in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(dayHeader(date))
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(focusedStart)
-                            .tracking(1.0)
-                        ForEach(indices, id: \.self) { idx in
-                            sessionCard(index: idx)
+                    // Group sessions by date, ordered by date then by start time.
+                    let groups = dayGroups(plan)
+                    ForEach(groups, id: \.0) { date, indices in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(dayHeader(date))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(focusedStart)
+                                .tracking(1.0)
+                            ForEach(indices, id: \.self) { idx in
+                                sessionCard(index: idx)
+                            }
                         }
                     }
                 }
-
-                planFooter(plan)
             }
+            .frame(maxHeight: 240)
+
+            // Footer is PINNED below the scroll so the primary "Add N sessions to
+            // my week" action is ALWAYS visible. It used to live inside the scroll,
+            // buried under the tall weekly-goal card — users couldn't find it, so
+            // the whole plan felt like a dead end after choosing the goal link.
+            planFooter(plan)
         }
-        .frame(maxHeight: 260)
     }
 
     /// Date → session indices, sorted by date asc then by effective start time.
@@ -521,14 +527,27 @@ struct CoachChatView: View {
     }
 
     private func linkChoiceButton(title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        // Selected = solid coral fill + checkmark; unselected = clear with an
+        // outline. The old version filled BOTH states with a near-identical dark
+        // bg, so tapping looked like nothing happened.
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(on ? .white : textSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(on ? focusedStart : fieldBg)
-                .cornerRadius(7)
+            HStack(spacing: 4) {
+                if on {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundColor(on ? .white : textSecondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(on ? focusedStart : Color.clear)
+            .cornerRadius(7)
+            .overlay(
+                RoundedRectangle(cornerRadius: 7)
+                    .stroke(on ? Color.clear : fieldBorder, lineWidth: 1)
+            )
         }
         .buttonStyle(.plain)
     }
@@ -564,15 +583,18 @@ struct CoachChatView: View {
                     || !chat.overlapFlags.isEmpty
                 Button(action: {
                     guard !blocked else { return }
+                    // Resolve indices to sessions FIRST, no force-unwrap. A stale
+                    // selected index (e.g. a newer/shorter plan arrived between this
+                    // view's render and the tap) used to crash on
+                    // `effectiveSession(idx)!`. idx ∈ plan.sessions.indices here, so
+                    // plan.sessions[idx] is always a safe fallback.
                     let ordered = plan.sessions.indices
                         .filter { chat.selectedSessions.contains($0) }
+                        .map { chat.effectiveSession($0) ?? plan.sessions[$0] }
                         .sorted {
-                            let a = chat.effectiveSession($0)!
-                            let b = chat.effectiveSession($1)!
-                            if a.date != b.date { return a.date < b.date }
-                            return (a.startHour * 60 + a.startMinute) < (b.startHour * 60 + b.startMinute)
+                            if $0.date != $1.date { return $0.date < $1.date }
+                            return ($0.startHour * 60 + $0.startMinute) < ($1.startHour * 60 + $1.startMinute)
                         }
-                        .compactMap { chat.effectiveSession($0) }
                     guard !ordered.isEmpty else { return }
                     chat.onAcceptPlan(ordered)
                 }) {

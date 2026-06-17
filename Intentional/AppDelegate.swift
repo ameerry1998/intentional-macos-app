@@ -2375,9 +2375,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 chat.messages.append(.init(role: "coach", content: result.reply))
                 if let proposed = result.proposed {
                     chat.proposed = proposed
+                    // A focus and a plan are mutually exclusive — a new focus
+                    // supersedes any pending plan so the UI can't show both.
+                    chat.proposedPlan = nil
+                    chat.selectedSessions = []
                 }
                 if let plan = result.plan {
                     chat.proposedPlan = plan
+                    // A new plan supersedes any pending single-thing focus.
+                    chat.proposed = nil
                     // Default: every session checked.
                     chat.selectedSessions = Set(plan.sessions.indices)
                     // Reset any edits/overlaps from a prior plan in this thread.
@@ -2385,8 +2391,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     chat.overlapFlags = []
                     chat.monthlyLinkConfirmed = nil
                     chat.suggestedMonthlyGoalName = nil
+                    // Overlap guard runs for EVERY plan — single_day too, not just
+                    // multi_day — so a day-plan can't silently stack on existing
+                    // blocks or the bedtime band.
+                    self?.recomputeCoachPlanOverlaps(chat)
                     // multi_day: prefill the "why" + resolve the suggested
-                    // Monthly-goal name, then run the first overlap pass.
+                    // Monthly-goal name.
                     if plan.horizon == .multiDay, let goal = plan.weeklyGoal {
                         chat.weeklyGoalWhy = goal.why
                         if let mgId = goal.suggestedMonthlyGoalId {
@@ -2396,15 +2406,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                                     guard let chat = chat else { return }
                                     if let mg = mg {
                                         chat.suggestedMonthlyGoalName = mg.title
-                                        // Default to linking when we surfaced a
-                                        // resolvable suggestion (user can decline).
-                                        chat.monthlyLinkConfirmed = true
+                                        // Default to linking ONLY if the user hasn't
+                                        // already chosen — don't clobber a tapped "No"
+                                        // that landed before this async resolved.
+                                        if chat.monthlyLinkConfirmed == nil {
+                                            chat.monthlyLinkConfirmed = true
+                                        }
                                     }
                                     self?.recomputeCoachPlanOverlaps(chat)
                                 }
                             }
                         }
-                        self?.recomputeCoachPlanOverlaps(chat)
                     }
                     // Re-run overlaps after any time edit.
                     chat.onSessionEdited = { [weak self, weak chat] in
