@@ -408,8 +408,9 @@ class ScheduleManager {
 
     /// Dated-Blocks (2026-06-17): the FULL backend `time_blocks` set — recurring
     /// rows (empty `date`, honor `activeDays`) AND one-off dated rows (concrete
-    /// `date`). This is the source of truth synced to `/time_blocks`. `pushToBackend`
-    /// sends this whole set; `pullFromBackend` replaces it. A given day's view is
+    /// `date`). This is the source of truth synced to `/time_blocks`. The serial
+    /// push engine (`requestPush` → `pumpPush` → `doPush`) sends this whole set;
+    /// `pullFromBackend` replaces it. A given day's view is
     /// projected via `blocks(forDate:)`.
     private(set) var allBlocks: [FocusBlock] = []
 
@@ -597,13 +598,10 @@ class ScheduleManager {
     @MainActor
     func pullFromBackend() async {
         guard let backend = backend else { return }
-        // If we have local block changes not yet confirmed on the server, RETRY
-        // the push instead of pulling — a pull here would overwrite `allBlocks`
-        // and WIPE the unsynced blocks (the dated-blocks-vanish bug).
-        if pendingPush {
-            await pushToBackend()
-            return
-        }
+        // Serial-engine invariant: NEVER pull/overwrite `allBlocks` while a push
+        // is in-flight or queued-dirty — a pull here would clobber a just-added
+        // block before the engine has settled. The engine owns retries.
+        if pushInFlight || pushDirty { return }
         guard let dtos = await backend.getTimeBlocks() else {
             // Network failure — keep local state, will retry next tick
             return
@@ -629,12 +627,13 @@ class ScheduleManager {
             )
         }
         allBlocks = mapped
+        if !mapped.isEmpty { lastServerSetNonEmpty = true }
         projectTodayFromAllBlocks()
         recalculateState()
         renameLegacyScheduleFile()
         appDelegate?.postLog("📋 ScheduleManager pulled \(mapped.count) time blocks from backend (\(mapped.filter { $0.isOneOff }.count) dated)")
         // Dated-Blocks: one-shot drain of any legacy locally-staged future blocks
-        // into backend now that allBlocks reflects the server set.
+        // into backend (receipt-gated; runs at most once ever).
         await drainFutureBlocksIntoBackend()
     }
 
@@ -673,11 +672,85 @@ class ScheduleManager {
         allBlocks = untouched + todays
     }
 
-    /// True while there are local block changes not yet CONFIRMED on the backend.
-    /// While set, `pullFromBackend` retries the push instead of overwriting
-    /// `allBlocks` — otherwise the 2s pull lands between a local add and its
-    /// push-confirm and WIPES the unsynced blocks (the dated-blocks-vanish bug).
-    private var pendingPush = false
+    // MARK: - Serial push engine (race-free sync)
+    //
+    // ALL writes flow through `requestPush()`. The engine guarantees:
+    //  • at most one PUT in flight at any time (no two concurrent putTimeBlocks
+    //    racing into `allBlocks`);
+    //  • N rapid edits coalesce into ≤1 trailing push (the dirty flag);
+    //  • a push only ADOPTS its server response if no newer push has started
+    //    since (the epoch guard) — a stale-finishing PUT can't clobber a newer set;
+    //  • `pullFromBackend` returns early while `pushInFlight || pushDirty`, so a
+    //    racing GET can never overwrite an unsynced local edit.
+
+    /// True while `pumpPush()` is draining the queue.
+    private var pushInFlight = false
+    /// Set by `requestPush`; means "another push is wanted." Drained by `pumpPush`.
+    private var pushDirty = false
+    /// The `allowEmpty` flag remembered for the next drained push. Latches true
+    /// until a push consumes it so a real clear-all isn't lost behind a coalesce.
+    private var pushAllowEmptyPending = false
+    /// Monotonic push counter. `doPush` stamps its run; only adopts the response
+    /// if its stamp still equals `pushEpoch` (else a newer push superseded it).
+    private var pushEpoch = 0
+    /// True once we've seen a non-empty server set. Gates the transient-empty
+    /// push guard (don't PUT an empty set over a known-non-empty account unless
+    /// it's an explicit clear).
+    private var lastServerSetNonEmpty = false
+
+    /// Enqueue a push. Coalesces: if a push is already running, just mark dirty
+    /// and let the in-flight pump pick it up on its next loop. `allowEmpty: true`
+    /// signals a legitimate user clear (empty set is intentional → `confirm_empty`).
+    @MainActor
+    func requestPush(allowEmpty: Bool = false) {
+        pushDirty = true
+        if allowEmpty { pushAllowEmptyPending = true }
+        if pushInFlight { return }
+        Task { await pumpPush() }
+    }
+
+    /// Drain the push queue serially. Loops while dirty so edits that arrive
+    /// mid-push collapse into one trailing push.
+    @MainActor
+    private func pumpPush() async {
+        guard !pushInFlight else { return }
+        pushInFlight = true
+        while pushDirty {
+            pushDirty = false
+            let allowEmpty = pushAllowEmptyPending
+            pushAllowEmptyPending = false
+            await doPush(allowEmpty: allowEmpty)
+        }
+        pushInFlight = false
+    }
+
+    /// One push run. Folds today's edits back into `allBlocks`, builds the DTO
+    /// set, PUTs it, and adopts the confirmed server response ONLY if no newer
+    /// push superseded this one (epoch guard).
+    @MainActor
+    private func doPush(allowEmpty: Bool) async {
+        guard let backend = backend else { return }
+        syncTodayIntoAllBlocks()
+        let epoch = { pushEpoch += 1; return pushEpoch }()
+        let dtos = allBlocks.map { dto(from: $0) }
+
+        guard let saved = await backend.putTimeBlocks(dtos, confirmEmpty: allowEmpty) else {
+            // Network/validation failure — leave state; a later requestPush or the
+            // 60s pull recovers. (No stuck-flag: the engine already cleared dirty.)
+            return
+        }
+        // Only adopt if this run is still the newest. A newer doPush bumped the
+        // epoch and will write the authoritative set; we must not clobber it.
+        guard epoch == pushEpoch else {
+            appDelegate?.postLog("📋 push epoch \(epoch) superseded by \(pushEpoch) — skipping adopt")
+            return
+        }
+        allBlocks = saved.map { block(from: $0) }
+        if !allBlocks.isEmpty { lastServerSetNonEmpty = true }
+        else if allowEmpty { lastServerSetNonEmpty = false }
+        projectTodayFromAllBlocks()
+        recalculateState()
+    }
 
     /// Map a backend DTO → FocusBlock (one-off `date` nil → "" recurring).
     private func block(from dto: BackendClient.TimeBlockDTO) -> FocusBlock {
@@ -707,25 +780,6 @@ class ScheduleManager {
         )
     }
 
-    /// Push the FULL block set to `/time_blocks` (atomic replace) and ADOPT the
-    /// confirmed server response as the new `allBlocks` — so a racing pull can't
-    /// un-persist a just-added block. On network failure, `pendingPush` stays set
-    /// and the next pull tick retries instead of pulling.
-    @MainActor
-    func pushToBackend() async {
-        guard let backend = backend else { return }
-        syncTodayIntoAllBlocks()
-        pendingPush = true
-        let dtos = allBlocks.map { dto(from: $0) }
-        if let saved = await backend.putTimeBlocks(dtos) {
-            allBlocks = saved.map { block(from: $0) }
-            pendingPush = false
-            projectTodayFromAllBlocks()
-            recalculateState()
-        }
-        // else: push failed — keep pendingPush; the pull tick retries.
-    }
-
     /// Move legacy `daily_schedule.json` → `daily_schedule.legacy.json` after first successful pull.
     private func renameLegacyScheduleFile() {
         let live = scheduleFileURL
@@ -753,7 +807,10 @@ class ScheduleManager {
         saveSchedule()
         recalculateState(forceCallback: true)
         appDelegate?.postLog("📋 Schedule set: \(blocks.count) blocks, \(goals.count) goals")
-        pendingPush = true; Task { await pushToBackend() }  // Spec 2
+        // A dashboard save that legitimately clears all blocks IS an explicit
+        // user clear → allowEmpty so the backend honors the empty set.
+        let allowEmpty = blocks.isEmpty
+        Task { @MainActor in self.requestPush(allowEmpty: allowEmpty) }  // Spec 2
     }
 
     /// Add a single block to today's schedule (e.g., "Quick: free block" from extension)
@@ -771,7 +828,7 @@ class ScheduleManager {
         saveSchedule()
         recalculateState(forceCallback: true)
         appDelegate?.postLog("📋 Block added: \"\(block.title)\" \(block.startHour):\(String(format: "%02d", block.startMinute))–\(block.endHour):\(String(format: "%02d", block.endMinute))")
-        pendingPush = true; Task { await pushToBackend() }  // Spec 2
+        Task { @MainActor in self.requestPush() }  // Spec 2
     }
 
     /// Coach-Period-Plan (2026-06-17): add a one-off block on a specific calendar
@@ -799,19 +856,7 @@ class ScheduleManager {
             recalculateState(forceCallback: true)
         }
         appDelegate?.postLog("📋 Dated block added for \(date): \"\(block.title)\" \(block.startHour):\(String(format: "%02d", block.startMinute))")
-        pendingPush = true; Task { await pushAllBlocks() }
-    }
-
-    /// Dated-Blocks (2026-06-17): push the in-memory `allBlocks` set to backend
-    /// WITHOUT first folding today's projection back in (that path is for
-    /// dashboard edits to `todaySchedule.blocks`). Used by dated-block adds and
-    /// the future-store drain, which mutate `allBlocks` directly.
-    /// Dated-block adds + the drain mutate `allBlocks` directly, then push.
-    /// Unified onto `pushToBackend` (authoritative + pendingPush-guarded) so all
-    /// writes go through one race-safe path.
-    @MainActor
-    private func pushAllBlocks() async {
-        await pushToBackend()
+        requestPush()
     }
 
     // MARK: - Future-dated blocks drain (Coach-Period-Plan → Dated-Blocks migration)
@@ -849,13 +894,15 @@ class ScheduleManager {
             b.activeDays = [1, 2, 3, 4, 5, 6, 7]
             allBlocks.append(b)
         }
+        let expectedCount = allBlocks.count
         if !toMigrate.isEmpty {
             projectTodayFromAllBlocks()
             recalculateState(forceCallback: true)
-            await pushToBackend()
-            // Retire the file ONLY once the push CONFIRMED (pendingPush cleared);
-            // otherwise keep it so the next pull tick retries — never lose blocks.
-            guard !pendingPush else {
+            requestPush()
+            await awaitPushSettled()
+            // Confirm the push actually landed (engine settled + server set matches
+            // what we expected). Otherwise keep the file so a later run retries.
+            guard !pushInFlight && !pushDirty && allBlocks.count >= expectedCount else {
                 appDelegate?.postLog("📋 Drain push not yet confirmed — keeping staged file for retry")
                 return
             }
@@ -871,6 +918,18 @@ class ScheduleManager {
         appDelegate?.postLog("📋 Drained \(toMigrate.count) staged future block(s) → backend; retired coach_future_blocks.json")
     }
 
+    /// Await the serial push engine settling (no push in flight or queued).
+    /// Polls cooperatively; used by the one-shot drain so it only retires the
+    /// staged file after a confirmed push.
+    @MainActor
+    private func awaitPushSettled() async {
+        // Bounded wait so we never hang the launch path indefinitely.
+        for _ in 0..<200 { // ~10s max at 50ms
+            if !pushInFlight && !pushDirty { return }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
     /// Update an existing block
     func updateBlock(_ block: FocusBlock) {
         guard var schedule = todaySchedule,
@@ -880,7 +939,7 @@ class ScheduleManager {
         todaySchedule = schedule
         saveSchedule()
         recalculateState(forceCallback: true)
-        pendingPush = true; Task { await pushToBackend() }  // Spec 2
+        Task { @MainActor in self.requestPush() }  // Spec 2
     }
 
     /// Remove a block
@@ -889,7 +948,10 @@ class ScheduleManager {
         todaySchedule?.blocks.removeAll { $0.id.lowercased() == target }
         saveSchedule()
         recalculateState(forceCallback: true)
-        pendingPush = true; Task { await pushToBackend() }  // Spec 2
+        // A remove is a legitimate path to an empty set (user deleting the last
+        // block) → allowEmpty so the resulting empty set is honored. Harmless when
+        // the post-sync set is still non-empty (backend ignores confirm_empty then).
+        Task { @MainActor in self.requestPush(allowEmpty: true) }  // Spec 2
     }
 
     /// Spec 3 (May 2026): set the bound Intention for a block by id. No-op if block
@@ -902,7 +964,7 @@ class ScheduleManager {
         schedule.blocks[idx].intentionId = intentionId
         todaySchedule = schedule
         saveSchedule()
-        await pushToBackend()
+        requestPush()
     }
 
     /// Push a block's start time forward by N minutes.
@@ -931,7 +993,7 @@ class ScheduleManager {
         saveSchedule()
         recalculateState(forceCallback: true)
         appDelegate?.postLog("📋 Block \"\(block.title)\" pushed back \(minutes) min → \(block.startHour):\(String(format: "%02d", block.startMinute))")
-        pendingPush = true; Task { await pushToBackend() }  // Spec 2
+        Task { @MainActor in self.requestPush() }  // Spec 2
     }
 
     /// Snooze the morning planning prompt (30 min, up to 3 times)

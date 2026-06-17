@@ -2772,9 +2772,14 @@ class BackendClient {
         }
     }
 
-    /// PUT /time_blocks — atomic replace. Returns the new blocks list on success.
+    /// PUT /time_blocks — atomic diff-upsert. Returns the new blocks list on success.
+    ///
+    /// The backend refuses an EMPTY payload (clears the whole account) unless the
+    /// body carries `confirm_empty: true`. An empty push without that flag is a
+    /// no-op that returns the existing set — so the client must pass
+    /// `confirmEmpty: true` ONLY on a real user clear, never on a routine sync.
     @discardableResult
-    func putTimeBlocks(_ blocks: [TimeBlockDTO]) async -> [TimeBlockDTO]? {
+    func putTimeBlocks(_ blocks: [TimeBlockDTO], confirmEmpty: Bool = false) async -> [TimeBlockDTO]? {
         guard let url = URL(string: "\(baseURL)/time_blocks") else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
@@ -2786,7 +2791,8 @@ class BackendClient {
             guard let blocksArray = try JSONSerialization.jsonObject(with: blocksData) as? [[String: Any]] else {
                 return nil
             }
-            let payload: [String: Any] = ["blocks": blocksArray]
+            var payload: [String: Any] = ["blocks": blocksArray]
+            if confirmEmpty { payload["confirm_empty"] = true }
             req.httpBody = try JSONSerialization.data(withJSONObject: payload)
             let (data, response) = try await URLSession.shared.data(for: req)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
