@@ -2744,6 +2744,9 @@ class BackendClient {
         let end_hour: Int
         let end_minute: Int
         let active_days: [Int]   // ISO 1=Mon..7=Sun
+        /// One-off date "yyyy-MM-dd". `nil`/absent → recurring (honor active_days);
+        /// set → one-off, active ONLY on that calendar date.
+        let date: String?
         let enabled: Bool
         let updated_at: String?
     }

@@ -614,6 +614,7 @@ class ScheduleManager {
                 start_hour: b.startHour, start_minute: b.startMinute,
                 end_hour: b.endHour, end_minute: b.endMinute,
                 active_days: [1, 2, 3, 4, 5, 6, 7],  // every-day default for now
+                date: nil,   // Step 2 routes dated blocks here; Step 1 sends recurring-only
                 enabled: true,
                 updated_at: nil
             )
