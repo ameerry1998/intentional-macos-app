@@ -1454,4 +1454,23 @@ class ScheduleManager {
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: Calendar.current.date(byAdding: .day, value: -1, to: Date())!)
     }
+
+    // MARK: - Morning gate: substantive-plan coverage
+
+    /// Fraction (0...1) of the [wakeMinutes, bedtimeMinutes) window covered by the
+    /// UNION of the given blocks' time intervals (overlaps not double-counted,
+    /// blocks clipped to the window). All block types count. Returns 0 for a
+    /// non-positive window (misconfigured wake>=bedtime) — never divides by zero.
+    static func planCoverageFraction(blocks: [FocusBlock], wakeMinutes: Int, bedtimeMinutes: Int) -> Double {
+        PlanCoverageCalc.coverageFraction(
+            intervals: blocks.map { (start: $0.startMinutes, end: $0.endMinutes) },
+            wakeMinutes: wakeMinutes,
+            bedtimeMinutes: bedtimeMinutes
+        )
+    }
+
+    /// True when today's blocks cover at least `threshold` of the wake→bedtime window.
+    static func hasSubstantivePlan(blocks: [FocusBlock], wakeMinutes: Int, bedtimeMinutes: Int, threshold: Double) -> Bool {
+        planCoverageFraction(blocks: blocks, wakeMinutes: wakeMinutes, bedtimeMinutes: bedtimeMinutes) >= threshold
+    }
 }
