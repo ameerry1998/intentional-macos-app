@@ -2538,6 +2538,84 @@ body.theme-effects-warm::after {
   background: var(--color-error);
 }
 
+/* ─── Activity timeline (ported from docs/activity-timeline-v4-day-week.html) ───
+   Day = thin solid-color rail left of the planned-block lane (one color/hour =
+   on-task score, green→red). Week = 7×hour heat-grid. Click → breakdown panel. */
+.act-rail {
+  position: absolute;
+  left: 42px;            /* sits between the 56px hour label and the 60px block lane */
+  width: 14px;
+  border-radius: 4px;
+  z-index: 3;
+  cursor: pointer;
+}
+.act-rail:hover { outline: 1.5px solid rgba(255,255,255,.4); outline-offset: 1px; }
+.act-rail.sel  { outline: 2px solid #fff; outline-offset: 1px; }
+
+.act-scalekey {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: rgba(255,255,255,0.3); font-size: 10px;
+}
+.act-scalebar {
+  width: 70px; height: 6px; border-radius: 3px;
+  background: linear-gradient(90deg,#E5484D,#D9B24C,#46C28A);
+}
+
+/* Week heat-grid */
+.act-week-host { margin-top: 14px; }
+.act-week-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; font-weight: 700; color: rgba(255,255,255,0.7);
+  padding: 0 4px 10px;
+}
+.act-weekgrid { display: grid; gap: 5px; }
+.act-wh {
+  color: rgba(255,255,255,0.3); font-size: 11px; text-align: right;
+  padding-right: 6px; display: flex; align-items: center; justify-content: flex-end;
+}
+.act-wd {
+  color: rgba(255,255,255,0.55); font-size: 11.5px; text-align: center;
+  font-weight: 600; padding-bottom: 2px;
+}
+.act-wd small { display: block; color: rgba(255,255,255,0.3); font-weight: 400; }
+.act-wcell { height: 24px; border-radius: 5px; cursor: pointer; }
+.act-wcell:hover { outline: 1.5px solid rgba(255,255,255,.5); outline-offset: 1px; }
+.act-wcell.sel  { outline: 2px solid #fff; outline-offset: 1px; }
+.act-wtot {
+  text-align: center; font-size: 11px; color: rgba(255,255,255,0.5);
+  padding-top: 4px; font-weight: 600;
+}
+
+/* Shared breakdown / summary panel */
+.act-panel {
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.act-panel h3 { font-size: 14px; font-weight: 700; margin: 0; }
+.act-panel .act-sub { color: rgba(255,255,255,0.5); font-size: 12px; margin: 2px 0 12px; }
+.act-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.act-row .act-sw { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.act-row .act-nm {
+  flex: none; width: 118px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; font-size: 13px; color: rgba(255,255,255,0.85);
+}
+.act-row .act-bar {
+  flex: 1; height: 7px; border-radius: 4px;
+  background: rgba(255,255,255,0.06); overflow: hidden;
+}
+.act-row .act-bar > i { display: block; height: 100%; }
+.act-row .act-mn {
+  flex: none; width: 40px; text-align: right;
+  color: rgba(255,255,255,0.5); font-size: 12px;
+}
+.act-hint {
+  color: rgba(255,255,255,0.3); font-size: 11.5px; margin-top: 12px;
+  border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px;
+}
+
 /* Zoom Control */
 .calendar-zoom-wrapper {
   position: sticky;
@@ -5172,7 +5250,12 @@ body.theme-effects-warm::after {
     <!-- Dated-Blocks (2026-06-17): Week view (7 day-columns Mon–Sun), hidden by default -->
     <div id="week-calendar-host" style="display:none;">
       <div class="week-grid" id="week-grid"></div>
+      <!-- Activity heat-grid (7 days × hours, solid on-task color per cell) -->
+      <div class="act-week-host" id="act-week-host" style="display:none;"></div>
     </div>
+
+    <!-- Activity timeline breakdown / summary panel (shared by Day rail + Week heat-grid) -->
+    <div class="act-panel" id="act-panel" style="display:none;"></div>
 
     <!-- Focus Mode toggle removed 2026-05-15 — was redundant with schedule-based
          session activation. To start a focus session: use the +Focus button on
@@ -6829,6 +6912,8 @@ function navigateTo(pageId) {
     sendMessage({ type: 'GET_JOURNAL' });
     loadFocusState();
     sendMessage({ type: 'GET_RELEVANCE_LOG' });
+    // Activity timeline (Schedule view rail / heat-grid).
+    if (typeof ActivityTimeline !== 'undefined') ActivityTimeline.request();
     if (relevanceLogTimer) { clearInterval(relevanceLogTimer); relevanceLogTimer = null; }
     relevanceLogTimer = setInterval(function() {
       sendMessage({ type: 'GET_RELEVANCE_LOG' });
@@ -11959,6 +12044,9 @@ function renderCalendar() {
   renderCalendarBlocks();
   renderNowLine();
   scrollCalendarToTime();
+  // Re-paint the activity rail — renderCalendar() rebuilds #calendar-grid and
+  // wipes the rail cells; this restores them aligned to the (possibly zoomed) rows.
+  if (typeof ActivityTimeline !== 'undefined' && scheduleViewMode !== 'week') ActivityTimeline.renderDay();
 
   if (calendarNowTimer) clearInterval(calendarNowTimer);
   calendarNowTimer = setInterval(renderNowLine, 60000);
@@ -13209,6 +13297,8 @@ function setScheduleView(mode) {
     if (addBtns) addBtns.style.display = '';
     updateDateNavUI();
   }
+  // Activity timeline: pull fresh data + re-render for the new mode.
+  ActivityTimeline.request();
 }
 
 function requestWeekSchedule() {
@@ -13252,7 +13342,235 @@ function renderWeekSchedule(days) {
     html += '</div>';
   });
   grid.innerHTML = html;
+  // The week heat-grid (actual activity) renders below the planned week grid.
+  ActivityTimeline.renderWeek();
 }
+
+// ─── Activity timeline (Day rail + Week heat-grid) ──────────────────────────
+// Renders the data delivered by the Swift bridge via window._activityTimeline.
+// Palette + spectrum() ported verbatim from docs/activity-timeline-v4-day-week.html.
+var ActivityTimeline = (function() {
+  var data = null;          // last payload from the bridge
+  var FAINT = 'rgba(255,255,255,0.05)'; // --surface2 equivalent
+
+  // Green→red on-task spectrum (verbatim port).
+  function spectrum(s) {
+    var r = [229, 72, 77], a = [217, 178, 76], g = [70, 194, 138];
+    var c1, c2, t;
+    if (s < 0.5) { c1 = r; c2 = a; t = s / 0.5; }
+    else { c1 = a; c2 = g; t = (s - 0.5) / 0.5; }
+    var m = function(i) { return Math.round(c1[i] + (c2[i] - c1[i]) * t); };
+    return 'rgb(' + m(0) + ',' + m(1) + ',' + m(2) + ')';
+  }
+
+  // Cell color from a payload hour. score null OR barely-active → faint.
+  // Otherwise solid spectrum(score) with density-driven opacity (active/60).
+  function cellColor(hour) {
+    if (!hour || hour.score == null) return FAINT;
+    var act = hour.activeMin != null ? hour.activeMin : 0;
+    if (act < 6) return FAINT;
+    var op = Math.min(1, 0.45 + (act / 60) * 0.55);
+    var c = spectrum(hour.score);
+    return c.replace('rgb', 'rgba').replace(')', ',' + op.toFixed(2) + ')');
+  }
+
+  function fmtHour(h) {
+    var ap = h < 12 ? 'AM' : 'PM';
+    return (h % 12 || 12) + ' ' + ap;
+  }
+
+  // kind → swatch color. onTask=green, offTask=red, neutral=amber.
+  function kindColor(kind) {
+    if (kind === 'onTask') return spectrum(1);
+    if (kind === 'offTask') return spectrum(0);
+    return spectrum(0.5);
+  }
+
+  var panel = function() { return document.getElementById('act-panel'); };
+
+  // Per-hour items breakdown (colored swatch + name + bar + minutes).
+  function breakdown(title, sub, items) {
+    var p = panel(); if (!p) return;
+    items = (items || []).slice().sort(function(a, b) { return (b.minutes || 0) - (a.minutes || 0); });
+    var max = 1;
+    items.forEach(function(it) { if ((it.minutes || 0) > max) max = it.minutes; });
+    var html = '<h3>' + escapeHtml(title) + '</h3><div class="act-sub">' + escapeHtml(sub) + '</div>';
+    if (items.length === 0) {
+      html += '<div class="act-sub" style="margin:0;">Nothing tracked this hour.</div>';
+    } else {
+      items.forEach(function(it) {
+        var col = kindColor(it.kind);
+        var w = Math.round(((it.minutes || 0) / max) * 100);
+        html += '<div class="act-row">' +
+          '<span class="act-sw" style="background:' + col + '"></span>' +
+          '<span class="act-nm">' + escapeHtml(it.name || '—') + '</span>' +
+          '<span class="act-bar"><i style="width:' + w + '%;background:' + col + '"></i></span>' +
+          '<span class="act-mn">' + (it.minutes || 0) + 'm</span></div>';
+      });
+    }
+    html += '<div class="act-hint">tap again to go back.</div>';
+    p.innerHTML = html;
+    p.style.display = '';
+  }
+
+  // Day/week summary: on-task vs drifting + the "click an hour" hint.
+  function showSummary() {
+    var p = panel(); if (!p) return;
+    if (!data) { p.style.display = 'none'; return; }
+    var foc = 0, act = 0;
+    if (ActivityTimeline.mode === 'week' && data.week && data.week.days) {
+      data.week.days.forEach(function(d) {
+        foc += (d.focusedMin || 0);
+        (d.hours || []).forEach(function(h) { act += (h.activeMin || 0); });
+      });
+    } else if (data.day) {
+      foc = data.day.focusedMin || 0;
+      act = data.day.activeMin || 0;
+    }
+    var drift = Math.max(0, act - foc);
+    var onPct = act ? Math.round(foc / act * 100) : 0;
+    var driftPct = act ? Math.round(drift / act * 100) : 0;
+    var isWeek = ActivityTimeline.mode === 'week';
+    p.innerHTML =
+      '<h3>' + (isWeek ? 'This week' : 'Today') + '</h3>' +
+      '<div class="act-sub">' + (isWeek ? 'click any cell' : 'click an hour') + ' to see the sites</div>' +
+      '<div class="act-row"><span class="act-sw" style="background:' + spectrum(1) + '"></span>' +
+      '<span class="act-nm">On-task</span><span class="act-bar"><i style="width:' + onPct + '%;background:' + spectrum(1) + '"></i></span>' +
+      '<span class="act-mn">' + foc + 'm</span></div>' +
+      '<div class="act-row"><span class="act-sw" style="background:' + spectrum(0) + '"></span>' +
+      '<span class="act-nm">Drifting</span><span class="act-bar"><i style="width:' + driftPct + '%;background:' + spectrum(0) + '"></i></span>' +
+      '<span class="act-mn">' + drift + 'm</span></div>' +
+      '<div class="act-hint">Each hour is one color = how on-task it was. Green good, red drift, faint = barely there. Click for the per-site minutes.</div>';
+    p.style.display = '';
+  }
+
+  // Day rail: a solid-color cell per data hour, aligned to the planned-block grid.
+  function renderDay() {
+    var grid = document.getElementById('calendar-grid');
+    if (!grid) return;
+    grid.querySelectorAll('.act-rail').forEach(function(el) { el.remove(); });
+    if (!data || !data.day || !data.day.hours) return;
+    var startHour = (typeof CALENDAR_START_HOUR === 'number') ? CALENDAR_START_HOUR : 0;
+    var hh = (typeof CALENDAR_HOUR_HEIGHT === 'number') ? CALENDAR_HOUR_HEIGHT : 42;
+    data.day.hours.forEach(function(hour) {
+      var h = hour.hour;
+      if (typeof h !== 'number') return;
+      var rail = document.createElement('div');
+      rail.className = 'act-rail';
+      rail.style.top = ((h - startHour) * hh + 2) + 'px';
+      rail.style.height = (hh - 4) + 'px';
+      rail.style.background = cellColor(hour);
+      rail.dataset.hour = h;
+      rail.addEventListener('click', function() {
+        if (rail.classList.contains('sel')) {
+          rail.classList.remove('sel');
+          showSummary();
+        } else {
+          grid.querySelectorAll('.act-rail').forEach(function(x) { x.classList.remove('sel'); });
+          rail.classList.add('sel');
+          breakdown(fmtHour(h) + ' – ' + fmtHour(h + 1), 'how this hour went', hour.items || []);
+        }
+      });
+      grid.appendChild(rail);
+    });
+    showSummary();
+  }
+
+  // Week heat-grid: 40px hour-label column + 7 day columns × hour rows.
+  function renderWeek() {
+    var host = document.getElementById('act-week-host');
+    if (!host) return;
+    if (!data || !data.week || !data.week.days || data.week.days.length === 0) {
+      host.style.display = 'none';
+      return;
+    }
+    host.style.display = '';
+    var days = data.week.days;
+    // Union of hours present across the week (sorted ascending).
+    var hourSet = {};
+    days.forEach(function(d) { (d.hours || []).forEach(function(h) { if (typeof h.hour === 'number') hourSet[h.hour] = true; }); });
+    var hours = Object.keys(hourSet).map(Number).sort(function(a, b) { return a - b; });
+    if (hours.length === 0) { host.style.display = 'none'; return; }
+    // Fast lookup: day index → hour → hour-object.
+    var lookup = days.map(function(d) {
+      var m = {};
+      (d.hours || []).forEach(function(h) { m[h.hour] = h; });
+      return m;
+    });
+
+    var html = '<div class="act-week-head"><span>Actual activity</span>' +
+      '<span class="act-scalekey">drift <span class="act-scalebar"></span> on-task</span></div>';
+    html += '<div class="act-weekgrid" id="act-weekgrid" style="grid-template-columns:40px repeat(' + days.length + ',1fr);">';
+    // Header row: blank corner + day labels.
+    html += '<div class="act-wh"></div>';
+    days.forEach(function(d) {
+      var parts = (d.date || '').split('-');
+      var num = parts.length === 3 ? parseInt(parts[2], 10) : '';
+      html += '<div class="act-wd">' + escapeHtml(d.label || '') + '<small>' + num + '</small></div>';
+    });
+    // Hour rows.
+    hours.forEach(function(h) {
+      html += '<div class="act-wh">' + fmtHour(h) + '</div>';
+      days.forEach(function(d, di) {
+        var hour = lookup[di][h] || null;
+        html += '<div class="act-wcell" data-d="' + di + '" data-h="' + h + '" style="background:' + cellColor(hour) + '"></div>';
+      });
+    });
+    // Per-day focused totals.
+    html += '<div class="act-wh"></div>';
+    days.forEach(function(d) {
+      var foc = d.focusedMin || 0;
+      html += '<div class="act-wtot">' + Math.floor(foc / 60) + 'h' + (foc % 60) + '</div>';
+    });
+    html += '</div>';
+    host.innerHTML = html;
+
+    var wg = host.querySelector('#act-weekgrid');
+    wg.querySelectorAll('.act-wcell').forEach(function(c) {
+      c.addEventListener('click', function() {
+        var di = +c.dataset.d, h = +c.dataset.h;
+        var d = days[di];
+        var hour = lookup[di][h] || null;
+        if (c.classList.contains('sel')) {
+          c.classList.remove('sel');
+          showSummary();
+        } else {
+          wg.querySelectorAll('.act-wcell').forEach(function(x) { x.classList.remove('sel'); });
+          c.classList.add('sel');
+          breakdown((d.label || '') + ' · ' + fmtHour(h) + '–' + fmtHour(h + 1),
+                    'how this hour went', (hour && hour.items) || []);
+        }
+      });
+    });
+    showSummary();
+  }
+
+  function render() {
+    if (ActivityTimeline.mode === 'week') {
+      renderWeek();
+    } else {
+      renderDay();
+    }
+  }
+
+  function request() {
+    sendMessage({ type: 'GET_ACTIVITY_TIMELINE' });
+  }
+
+  return {
+    get mode() { return (typeof scheduleViewMode !== 'undefined') ? scheduleViewMode : 'day'; },
+    setData: function(d) { data = d; render(); },
+    render: render,
+    renderDay: renderDay,
+    renderWeek: renderWeek,
+    request: request
+  };
+})();
+
+// Swift bridge entry point.
+window._activityTimeline = function(d) {
+  ActivityTimeline.setData(d);
+};
 
 // Tap a day header in week view → switch to Day view for that date.
 function openDayFromWeek(dateStr) {
