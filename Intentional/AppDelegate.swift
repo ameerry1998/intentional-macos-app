@@ -62,6 +62,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // Focus Agent S2 (shadow mode) — abstracted telemetry collector
     var coachTelemetry: CoachTelemetry?
 
+    // All-day activity tracker — 5s sensing → segmenter + rollup + ledger
+    var activityTracker: ActivityTracker?
+
     // Earn Your Browse budget system: DELETED (R6, June 2026) — replaced by
     // the shared daily allowance (RuleStore + backend /allowance/*).
 
@@ -735,6 +738,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         postLog("✅ FocusModeController initialized (state=\(restoredState.rawValue))")
         focusMonitor?.focusModeController = focusModeController
         self.switchCoordinator?.focusModeController = focusModeController
+
+        // All-day activity tracker — senses frontmost app / browser host + idle
+        // every 5s, feeding the segmenter (closed segments → ledger) and the
+        // live daily rollup. Foundation-only brain; this is just the AppKit glue.
+        activityTracker = ActivityTracker(appDelegate: self, focusMonitor: focusMonitor)
+        activityTracker?.start()
+        postLog("📊 ActivityTracker initialized (5s sensing → segmenter+rollup+ledger)")
 
         // Focus Agent S2 — shadow-mode telemetry collector (nothing renders).
         // Samples every 60s, flushes every 180s + on boundaries. At the default
@@ -1452,6 +1462,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Stop focus monitor
         focusMonitor?.stop()
+
+        // Flush the activity tracker's open segment to the ledger
+        activityTracker?.stop()
 
         // Force sync time tracking data
         timeTracker?.forceSync()

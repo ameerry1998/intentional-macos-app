@@ -849,6 +849,11 @@ class FocusMonitor {
         fetchTabInfoForTelemetry { host, _ in completion(host) }
     }
 
+    /// Whether a bundle id is one of the browsers we can read tabs from.
+    /// Public accessor over the private `browserBundleIds` set so callers like
+    /// ActivityTracker share the single source of truth.
+    func isBrowserBundleId(_ id: String) -> Bool { Self.browserBundleIds.contains(id) }
+
     /// Richer variant: host + tab title (titles are content-derived — gated by
     /// the telemetry privacy level at the CoachTelemetry call site).
     func fetchTabInfoForTelemetry(completion: @escaping (String?, String?) -> Void) {
