@@ -91,6 +91,7 @@
 		BD00012100000000000001 /* PlanlessGateOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00012200000000000001 /* PlanlessGateOverlay.swift */; };
 		BD00012400000000000001 /* PlanCoverageCalc.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00012300000000000001 /* PlanCoverageCalc.swift */; };
 		BD00012600000000000001 /* ActivitySegmenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00012500000000000001 /* ActivitySegmenter.swift */; };
+		BD00013400000000000001 /* SegmentClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00013300000000000001 /* SegmentClassifier.swift */; };
 		BD00012800000000000001 /* DailyUsageRollup.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00012700000000000001 /* DailyUsageRollup.swift */; };
 		BD00012900000000000001 /* ActivityLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00013000000000000001 /* ActivityLedger.swift */; };
 		BD00013100000000000001 /* ActivityTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00013200000000000001 /* ActivityTracker.swift */; };
@@ -246,6 +247,7 @@
 		BD00012200000000000001 /* PlanlessGateOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanlessGateOverlay.swift; sourceTree = "<group>"; };
 		BD00012300000000000001 /* PlanCoverageCalc.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanCoverageCalc.swift; sourceTree = "<group>"; };
 		BD00012500000000000001 /* ActivitySegmenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivitySegmenter.swift; sourceTree = "<group>"; };
+		BD00013300000000000001 /* SegmentClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SegmentClassifier.swift; sourceTree = "<group>"; };
 		BD00012700000000000001 /* DailyUsageRollup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyUsageRollup.swift; sourceTree = "<group>"; };
 		BD00013000000000000001 /* ActivityLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityLedger.swift; sourceTree = "<group>"; };
 		BD00013200000000000001 /* ActivityTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityTracker.swift; sourceTree = "<group>"; };
@@ -369,6 +371,7 @@
 				BD00012200000000000001 /* PlanlessGateOverlay.swift */,
 				BD00012300000000000001 /* PlanCoverageCalc.swift */,
 				BD00012500000000000001 /* ActivitySegmenter.swift */,
+				BD00013300000000000001 /* SegmentClassifier.swift */,
 				BD00012700000000000001 /* DailyUsageRollup.swift */,
 				BD00013000000000000001 /* ActivityLedger.swift */,
 				BD00013200000000000001 /* ActivityTracker.swift */,
@@ -650,6 +653,7 @@
 				BD00012100000000000001 /* PlanlessGateOverlay.swift in Sources */,
 				BD00012400000000000001 /* PlanCoverageCalc.swift in Sources */,
 				BD00012600000000000001 /* ActivitySegmenter.swift in Sources */,
+				BD00013400000000000001 /* SegmentClassifier.swift in Sources */,
 				BD00012800000000000001 /* DailyUsageRollup.swift in Sources */,
 				BD00012900000000000001 /* ActivityLedger.swift in Sources */,
 				BD00013100000000000001 /* ActivityTracker.swift in Sources */,
