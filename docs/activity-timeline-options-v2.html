@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity display — calm options (B / C / D)</title>
+<style>
+  :root{
+    --bg:#0a0a0d; --surface:#141319; --surface2:#1b1922; --line:#26242e;
+    --text:#ECEAF0; --muted:#8b8896; --faint:#5a5763;
+    --coral:#F38B5C; --gold:#E9B872;
+    --focused:#F38B5C; --offtask:#E5484D; --neutral:#5B7C99; --idle:#2e2c36;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;padding:30px;}
+  .wrap{max-width:1240px;margin:0 auto;}
+  h1{font-size:22px;font-weight:700;letter-spacing:-.02em;margin-bottom:4px;}
+  .cap{color:var(--muted);font-size:13px;margin-bottom:8px;}
+  .cap b{color:var(--gold);}
+  .legend{display:flex;gap:16px;color:var(--muted);font-size:12px;margin-bottom:20px;}
+  .legend span{display:flex;align-items:center;gap:6px;}
+  .dot{width:9px;height:9px;border-radius:3px;}
+
+  .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;}
+  .col{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px 14px;}
+  .col h2{font-size:14px;font-weight:700;margin-bottom:2px;}
+  .col .desc{color:var(--muted);font-size:11.5px;margin-bottom:14px;min-height:30px;}
+  .restlabel{color:var(--faint);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;margin:0 0 6px;}
+
+  /* day bar (B) */
+  .daybar{display:flex;height:12px;border-radius:6px;overflow:hidden;margin-bottom:4px;cursor:pointer;box-shadow:0 0 0 1px rgba(255,255,255,.04) inset;}
+  .daybar > div:hover{filter:brightness(1.25);}
+  .barnums{color:var(--muted);font-size:11px;margin-bottom:14px;}
+  .barnums b{color:var(--text);}
+
+  /* schedule mini */
+  .sched{position:relative;height:396px;}
+  .hour{position:relative;height:44px;border-top:1px solid var(--line);}
+  .hour:first-child{border-top:none;}
+  .hl{position:absolute;left:0;top:-7px;width:42px;text-align:right;color:var(--faint);font-size:10.5px;}
+  .plane{position:absolute;left:52px;right:2px;top:0;bottom:0;}
+  .blk{position:absolute;left:0;right:0;border-radius:10px;padding:6px 10px;overflow:hidden;
+    background:rgba(243,139,92,.08);border:1px solid rgba(243,139,92,.5);cursor:pointer;}
+  .blk:hover{background:rgba(243,139,92,.14);}
+  .blk .bt{font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .blk .bs{color:var(--muted);font-size:10.5px;}
+  /* C: edge + pct */
+  .edge{position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:10px 0 0 10px;overflow:hidden;display:flex;flex-direction:column;}
+  .pct{position:absolute;right:8px;top:6px;font-size:11px;font-weight:700;color:var(--coral);}
+  /* D: heat row tint set inline */
+
+  .hint{color:var(--faint);font-size:11px;margin-top:12px;}
+
+  /* shared detail */
+  .detail{margin-top:22px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;min-height:120px;}
+  .detail h3{font-size:14px;font-weight:700;}
+  .detail .sub{color:var(--muted);font-size:11.5px;margin:2px 0 12px;}
+  .row{display:flex;align-items:center;gap:10px;margin:8px 0;}
+  .row .sw{width:9px;height:9px;border-radius:3px;flex:none;}
+  .row .nm{flex:none;width:140px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .row .bar{flex:1;height:7px;border-radius:4px;background:var(--surface2);overflow:hidden;}
+  .row .bar > i{display:block;height:100%;}
+  .row .mn{flex:none;width:42px;text-align:right;color:var(--muted);font-size:12px;}
+  .empty{color:var(--faint);font-size:12.5px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>How to show your actual time — three calmer options</h1>
+  <div class="cap">All show the <b>same day</b>. The difference is the <b>resting state</b> (before you click). Detail appears on click in the panel below. <i>Sample data.</i></div>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--focused)"></i>Focused</span>
+    <span><i class="dot" style="background:var(--offtask)"></i>Off-task</span>
+    <span><i class="dot" style="background:var(--neutral)"></i>Comms</span>
+    <span><i class="dot" style="background:var(--idle)"></i>Idle</span>
+  </div>
+
+  <div class="cols">
+    <div class="col" id="colB"><h2>B · Day bar</h2><div class="desc">One slim bar = the whole day. Grid stays clean. Calmest glance.</div></div>
+    <div class="col" id="colC"><h2>C · Per-block edge</h2><div class="desc">Only your planned blocks get a thin on-task/drift edge + %. Nothing else at rest.</div></div>
+    <div class="col" id="colD"><h2>D · Faint heat</h2><div class="desc">Hour rows softly tinted by what dominated. Subliminal — feel the day, don't read it.</div></div>
+  </div>
+
+  <div class="detail" id="detail"><div class="empty">Click the day bar (B), a block (C), or an hour (D) to break it down here.</div></div>
+</div>
+
+<script>
+const C={focused:'#F38B5C',offtask:'#E5484D',neutral:'#5B7C99',idle:'#2e2c36'};
+const L={focused:'Focused',offtask:'Off-task',neutral:'Comms',idle:'Idle'};
+const DAY={
+  9:[['github.com','focused',42],['Slack','neutral',10],['idle','idle',8]],
+  10:[['github.com','focused',30],['stackoverflow.com','focused',12],['x.com','offtask',12],['idle','idle',6]],
+  11:[['notion.so','focused',28],['Gmail','neutral',14],['youtube.com','offtask',18]],
+  12:[['idle','idle',40],['Slack','neutral',12],['doordash.com','offtask',8]],
+  13:[['Figma','focused',46],['idle','idle',14]],
+  14:[['github.com','focused',31],['youtube.com','offtask',12],['Slack','neutral',8],['idle','idle',9]],
+  15:[['leetcode.com','focused',38],['youtube.com','offtask',22]],
+  16:[['leetcode.com','focused',28],['reddit.com','offtask',20],['idle','idle',12]],
+  17:[['Gmail','neutral',18],['Slack','neutral',24],['idle','idle',18]],
+};
+const HOURS=Object.keys(DAY).map(Number).sort((a,b)=>a-b);
+const FIRST=HOURS[0], RH=44;
+const PLAN=[{title:'Deep work',s:540,e:660},{title:'Interview prep',s:900,e:990}];
+const fmt=h=>{let ap=h<12?'AM':'PM',hr=h%12||12;return hr+' '+ap;};
+const tot={focused:0,offtask:0,neutral:0,idle:0};
+HOURS.forEach(h=>DAY[h].forEach(([,k,m])=>tot[k]+=m));
+
+const detail=document.getElementById('detail');
+function showDetail(title,sub,items){
+  const max=Math.max(...items.map(i=>i[2]),1);
+  detail.innerHTML=`<h3>${title}</h3><div class="sub">${sub}</div>`+
+    items.map(([nm,k,m])=>`<div class="row"><span class="sw" style="background:${C[k]}"></span>
+      <span class="nm">${nm}</span><span class="bar"><i style="width:${(m/max*100).toFixed(0)}%;background:${C[k]}"></i></span>
+      <span class="mn">${m}m</span></div>`).join('');
+}
+function hourItems(h){return [...DAY[h]].sort((a,b)=>b[2]-a[2]);}
+
+// mini schedule builder (clean grid + blocks). opts.heat tints rows; opts.edge adds block edges
+function buildSched(opts){
+  const s=document.createElement('div');s.className='sched';
+  HOURS.forEach((h,i)=>{
+    const row=document.createElement('div');row.className='hour';
+    if(opts.heat){
+      const dom=[...DAY[h]].sort((a,b)=>b[2]-a[2])[0];
+      row.style.background=`linear-gradient(90deg, ${C[dom[1]]}14, ${C[dom[1]]}06)`;
+      row.style.cursor='pointer';
+      row.addEventListener('click',()=>showDetail(`${fmt(h)} – ${fmt(h+1)}`,'how this hour went',hourItems(h)));
+    }
+    row.innerHTML=`<div class="hl">${fmt(h)}</div>`;
+    s.appendChild(row);
+  });
+  const plane=document.createElement('div');plane.className='plane';
+  PLAN.forEach(b=>{
+    const top=(b.s-FIRST*60)/60*RH, hgt=(b.e-b.s)/60*RH-6;
+    const el=document.createElement('div');el.className='blk';el.style.top=top+'px';el.style.height=hgt+'px';
+    // compute on-task % across the block's hours
+    let foc=0,t=0;for(let hh=Math.floor(b.s/60);hh<Math.ceil(b.e/60);hh++){(DAY[hh]||[]).forEach(([,k,m])=>{t+=m;if(k==='focused')foc+=m;});}
+    const pct=t?Math.round(foc/t*100):0;
+    el.innerHTML=`<div class="bt">${b.title}</div><div class="bs">${fmt(Math.floor(b.s/60))} – ${(()=>{let h=Math.floor(b.e/60),m=b.e%60,ap=h<12?'AM':'PM';return `${h%12||12}:${String(m).padStart(2,'0')} ${ap}`})()}</div>`;
+    if(opts.edge){
+      const edge=document.createElement('div');edge.className='edge';
+      edge.innerHTML=`<div style="height:${pct}%;background:${C.focused}"></div><div style="flex:1;background:${C.offtask}"></div>`;
+      el.appendChild(edge);
+      const p=document.createElement('div');p.className='pct';p.textContent=pct+'%';p.style.color=pct>=70?C.focused:C.offtask;el.appendChild(p);
+    }
+    el.addEventListener('click',()=>{
+      // breakdown across the block's hours
+      const agg={};for(let hh=Math.floor(b.s/60);hh<Math.ceil(b.e/60);hh++){(DAY[hh]||[]).forEach(([nm,k,m])=>{agg[nm]=agg[nm]||[nm,k,0];agg[nm][2]+=m;});}
+      showDetail(b.title,`${pct}% on-task during this block`,Object.values(agg).sort((a,b)=>b[2]-a[2]));
+    });
+    plane.appendChild(el);
+  });
+  s.appendChild(plane);
+  return s;
+}
+
+// ---- B: day bar + clean grid ----
+const colB=document.getElementById('colB');
+colB.insertAdjacentHTML('beforeend','<div class="restlabel">at rest</div>');
+const bar=document.createElement('div');bar.className='daybar';
+const totalAll=Object.values(tot).reduce((a,b)=>a+b,0);
+HOURS.forEach(h=>DAY[h].forEach(([nm,k,m])=>{
+  const seg=document.createElement('div');seg.style.width=(m/totalAll*100)+'%';seg.style.background=C[k];seg.title=`${nm} ${m}m`;
+  seg.addEventListener('click',()=>{
+    const agg={};HOURS.forEach(hh=>DAY[hh].forEach(([n,kk,mm])=>{if(kk===k){agg[n]=agg[n]||[n,kk,0];agg[n][2]+=mm;}}));
+    showDetail(L[k]+' — all day',`every slice tagged ${L[k].toLowerCase()}`,Object.values(agg).sort((a,b)=>b[2]-a[2]));
+  });
+  bar.appendChild(seg);
+}));
+colB.appendChild(bar);
+colB.insertAdjacentHTML('beforeend',`<div class="barnums"><b>${Math.floor(tot.focused/60)}h ${tot.focused%60}m</b> focused · <b>${tot.offtask}m</b> off-task · <b>${tot.neutral}m</b> comms</div>`);
+colB.appendChild(buildSched({}));
+colB.insertAdjacentHTML('beforeend','<div class="hint">▸ grid is clean; one bar carries the whole day. click a bar color.</div>');
+
+// ---- C: per-block edge ----
+const colC=document.getElementById('colC');
+colC.insertAdjacentHTML('beforeend','<div class="restlabel">at rest</div>');
+colC.appendChild(buildSched({edge:true}));
+colC.insertAdjacentHTML('beforeend','<div class="hint">▸ only planned blocks annotated (coral=on-task, red=drift). click a block.</div>');
+
+// ---- D: faint heat ----
+const colD=document.getElementById('colD');
+colD.insertAdjacentHTML('beforeend','<div class="restlabel">at rest</div>');
+colD.appendChild(buildSched({heat:true}));
+colD.insertAdjacentHTML('beforeend','<div class="hint">▸ rows softly tinted by what dominated. click an hour.</div>');
+</script>
+</body>
+</html>

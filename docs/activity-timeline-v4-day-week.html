@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity — Day + Week (solid-hour, green→red)</title>
+<style>
+  :root{
+    --bg:#0a0a0d;--surface:#141319;--surface2:#1b1922;--line:#26242e;
+    --text:#ECEAF0;--muted:#8b8896;--faint:#5a5763;--coral:#F38B5C;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;padding:34px;}
+  .wrap{max-width:960px;margin:0 auto;}
+  .top{display:flex;align-items:center;gap:16px;margin-bottom:4px;}
+  .top h1{font-size:24px;font-weight:700;letter-spacing:-.02em;}
+  .seg{display:flex;background:var(--surface2);border-radius:9px;padding:3px;font-size:13px;font-weight:600;cursor:pointer;}
+  .seg span{padding:5px 14px;border-radius:7px;color:var(--muted);}
+  .seg .on{background:var(--coral);color:#1a0f08;}
+  .nav{color:var(--muted);font-weight:600;}
+  .cap{color:var(--muted);font-size:13px;margin:2px 0 16px;}
+  .cap b{color:var(--coral);}
+  .grid{display:grid;grid-template-columns:1fr 290px;gap:16px;align-items:start;}
+  .surface{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;position:relative;}
+  .head{display:flex;align-items:center;justify-content:space-between;padding:0 6px 12px;}
+  .head .big{font-size:15px;font-weight:700;}
+  .scalekey{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:11px;}
+  .scalebar{width:84px;height:7px;border-radius:4px;background:linear-gradient(90deg,#E5484D,#D9B24C,#46C28A);}
+
+  /* DAY */
+  .rows{position:relative;}
+  .hour{position:relative;height:70px;border-top:1px solid var(--line);}
+  .hour:first-child{border-top:none;}
+  .hl{position:absolute;left:0;top:-8px;width:48px;text-align:right;color:var(--faint);font-size:11.5px;}
+  .rail{position:absolute;left:56px;top:4px;bottom:4px;width:16px;border-radius:5px;cursor:pointer;}
+  .rail:hover{outline:1.5px solid rgba(255,255,255,.4);outline-offset:1px;}
+  .rail.sel{outline:2px solid #fff;outline-offset:1px;}
+  .plane{position:absolute;left:84px;right:8px;top:0;bottom:0;}
+  .blk{position:absolute;left:0;right:0;border-radius:11px;padding:9px 13px;background:rgba(243,139,92,.08);border:1px solid rgba(243,139,92,.5);}
+  .blk .bt{font-weight:700;font-size:13.5px;} .blk .bs{color:var(--muted);font-size:12px;}
+  .nowline{position:absolute;left:56px;right:8px;height:2px;background:var(--coral);z-index:5;}
+  .nowline::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--coral);}
+
+  /* WEEK */
+  .weekgrid{display:grid;gap:5px;}
+  .wh{color:var(--faint);font-size:11px;text-align:right;padding-right:6px;display:flex;align-items:center;justify-content:flex-end;}
+  .wd{color:var(--muted);font-size:11.5px;text-align:center;font-weight:600;padding-bottom:2px;}
+  .wd small{display:block;color:var(--faint);font-weight:400;}
+  .wcell{height:30px;border-radius:6px;cursor:pointer;}
+  .wcell:hover{outline:1.5px solid rgba(255,255,255,.5);outline-offset:1px;}
+  .wcell.sel{outline:2px solid #fff;outline-offset:1px;}
+  .wtot{text-align:center;font-size:11px;color:var(--muted);padding-top:4px;font-weight:600;}
+
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;position:sticky;top:20px;}
+  .panel h3{font-size:15px;font-weight:700;} .panel .sub{color:var(--muted);font-size:12px;margin:2px 0 14px;}
+  .row{display:flex;align-items:center;gap:10px;margin:9px 0;}
+  .row .sw{width:9px;height:9px;border-radius:3px;flex:none;}
+  .row .nm{flex:none;width:118px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;}
+  .row .bar{flex:1;height:7px;border-radius:4px;background:var(--surface2);overflow:hidden;}
+  .row .bar>i{display:block;height:100%;}
+  .row .mn{flex:none;width:40px;text-align:right;color:var(--muted);font-size:12px;}
+  .hint{color:var(--faint);font-size:11.5px;margin-top:14px;border-top:1px solid var(--line);padding-top:12px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Schedule</h1><span class="nav">‹ Today</span>
+    <div class="seg" id="toggle"><span class="on" data-v="day">Day</span><span data-v="week">Week</span></div>
+  </div>
+  <div class="cap">v4 — each hour is <b>one solid color</b> (its on-task score, green→red). Click to see the per-site minutes. <i>Sample data.</i></div>
+
+  <div class="grid">
+    <div class="surface" id="view"></div>
+    <div class="panel" id="panel"></div>
+  </div>
+</div>
+
+<script>
+const HOURS=[9,10,11,12,13,14,15,16,17];
+const PLAN=[{title:'Deep work',s:540,e:660},{title:'Interview prep',s:900,e:990}];
+const NOW=918, FIRST=9, H=70;
+const fmt=h=>{let ap=h<12?'AM':'PM';return (h%12||12)+' '+ap;};
+function spectrum(s){const r=[229,72,77],a=[217,178,76],g=[70,194,138];let c1,c2,t;if(s<.5){c1=r;c2=a;t=s/.5;}else{c1=a;c2=g;t=(s-.5)/.5;}const m=i=>Math.round(c1[i]+(c2[i]-c1[i])*t);return `rgb(${m(0)},${m(1)},${m(2)})`;}
+
+// detailed "today"
+const TODAY={
+  9:[['github.com','focused',42],['Slack','comms',10],['idle','idle',8]],
+  10:[['github.com','focused',30],['stackoverflow.com','focused',12],['x.com','off',12],['idle','idle',6]],
+  11:[['notion.so','focused',28],['Gmail','comms',14],['youtube.com','off',18]],
+  12:[['idle','idle',40],['Slack','comms',12],['doordash.com','off',8]],
+  13:[['Figma','focused',46],['idle','idle',14]],
+  14:[['github.com','focused',31],['youtube.com','off',12],['Slack','comms',8],['idle','idle',9]],
+  15:[['leetcode.com','focused',38],['youtube.com','off',22]],
+  16:[['leetcode.com','focused',28],['reddit.com','off',20],['idle','idle',12]],
+  17:[['Gmail','comms',18],['Slack','comms',24],['idle','idle',18]],
+};
+// per-hour aggregate: score = focused / active (0 if no active); density = active/60
+function agg(segs){let foc=0,act=0;segs.forEach(([,k,m])=>{if(k!=='idle')act+=m;if(k==='focused')foc+=m;});return{score:act?foc/act:0,act,foc};}
+function cellColor(segs){const{score,act}=agg(segs);if(act<6)return 'var(--surface2)';const op=Math.min(1,.45+act/60*.55);const c=spectrum(score);return c.replace('rgb','rgba').replace(')',`,${op.toFixed(2)})`);}
+
+// generate a week; today = Thu (idx 3)
+const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const DATES=['15','16','17','18','19','20','21'];
+const FS=['github.com','leetcode.com','notion.so','Figma','docs.google.com'];
+const OFFS=['youtube.com','x.com','reddit.com','instagram.com'];
+function seed(d,h){let x=Math.sin(d*97+h*13)*10000;return x-Math.floor(x);}
+const WEEK=DAYS.map((_,d)=>{
+  if(d===3)return TODAY;
+  const day={};
+  HOURS.forEach(h=>{
+    const r=seed(d,h);
+    if(d>=5){ // weekend: lighter, more idle
+      if(r<.6){day[h]=[['idle','idle',50]];return;}
+      const act=20+Math.floor(r*25),foc=Math.floor(act*(r*.5));
+      day[h]=[[FS[h%FS.length],'focused',foc],[OFFS[h%OFFS.length],'off',act-foc],['idle','idle',60-act]];
+      return;
+    }
+    if(h===12){day[h]=[['idle','idle',42],['Slack','comms',18]];return;}
+    const sc=Math.min(1,.35+r*.7),act=42+Math.floor(r*16),foc=Math.round(act*sc);
+    day[h]=[[FS[(d+h)%FS.length],'focused',foc],[OFFS[(d+h)%OFFS.length],'off',Math.round((act-foc)*.7)],['Slack','comms',Math.round((act-foc)*.3)],['idle','idle',Math.max(0,60-act)]];
+  });
+  return day;
+});
+
+const view=document.getElementById('view'), panel=document.getElementById('panel');
+let mode='day';
+
+function breakdown(title,sub,segs){
+  const items=segs.filter(s=>s[1]!=='idle').sort((a,b)=>b[2]-a[2]);
+  const idle=segs.filter(s=>s[1]==='idle').reduce((a,b)=>a+b[2],0);
+  const max=Math.max(...items.map(i=>i[2]),1);
+  panel.innerHTML=`<h3>${title}</h3><div class="sub">${sub}</div>`+
+    items.map(([nm,k,m])=>{const col=k==='focused'?spectrum(1):k==='off'?spectrum(0):spectrum(.5);
+      return `<div class="row"><span class="sw" style="background:${col}"></span><span class="nm">${nm}</span><span class="bar"><i style="width:${(m/max*100).toFixed(0)}%;background:${col}"></i></span><span class="mn">${m}m</span></div>`;}).join('')+
+    (idle?`<div class="row"><span class="sw" style="background:var(--surface2)"></span><span class="nm">idle / away</span><span class="bar"></span><span class="mn">${idle}m</span></div>`:'')+
+    `<div class="hint">tap again to go back.</div>`;
+}
+function dayTotal(day){let foc=0,act=0;HOURS.forEach(h=>{const a=agg(day[h]||[]);foc+=a.foc;act+=a.act;});return{foc,act};}
+function showSummary(){
+  const{foc,act}=dayTotal(WEEK[3]);
+  panel.innerHTML=`<h3>${mode==='day'?'Today':'This week'}</h3><div class="sub">${mode==='day'?'click an hour':'click any cell'} to see the sites</div>
+    <div class="row"><span class="sw" style="background:${spectrum(1)}"></span><span class="nm">On-task</span><span class="bar"><i style="width:${act?Math.round(foc/act*100):0}%;background:${spectrum(1)}"></i></span><span class="mn">${foc}m</span></div>
+    <div class="row"><span class="sw" style="background:${spectrum(0)}"></span><span class="nm">Drifting</span><span class="bar"><i style="width:${act?Math.round((act-foc)/act*100):0}%;background:${spectrum(0)}"></i></span><span class="mn">${act-foc}m</span></div>
+    <div class="hint">Each hour is one color = how on-task it was. Green good, red drift, faint = barely there. Click for the per-site minutes.</div>`;
+}
+
+function renderDay(){
+  const day=WEEK[3];
+  let foc=0,act=0;HOURS.forEach(h=>{const a=agg(day[h]||[]);foc+=a.foc;act+=a.act;});
+  let html=`<div class="head"><span class="big">${Math.floor(foc/60)}h ${foc%60}m focused · ${act?Math.round(foc/act*100):0}% on-task</span><span class="scalekey">drift <span class="scalebar"></span> on-task</span></div><div class="rows" id="rows"></div>`;
+  view.innerHTML=html;
+  const rows=view.querySelector('#rows');
+  HOURS.forEach(h=>{
+    const row=document.createElement('div');row.className='hour';
+    row.innerHTML=`<div class="hl">${fmt(h)}</div><div class="rail" data-h="${h}" style="background:${cellColor(day[h]||[])}"></div>`;
+    rows.appendChild(row);
+  });
+  const plane=document.createElement('div');plane.className='plane';
+  PLAN.forEach(b=>{const el=document.createElement('div');el.className='blk';el.style.top=((b.s-FIRST*60)/60*H)+'px';el.style.height=((b.e-b.s)/60*H-8)+'px';
+    el.innerHTML=`<div class="bt">${b.title}</div><div class="bs">${fmt(Math.floor(b.s/60))} – ${(()=>{let h=Math.floor(b.e/60),m=b.e%60,ap=h<12?'AM':'PM';return `${h%12||12}:${String(m).padStart(2,'0')} ${ap}`})()}</div>`;
+    plane.appendChild(el);});
+  rows.appendChild(plane);
+  const now=document.createElement('div');now.className='nowline';now.style.top=((NOW-FIRST*60)/60*H)+'px';rows.appendChild(now);
+  rows.querySelectorAll('.rail').forEach(r=>r.addEventListener('click',()=>{
+    const h=+r.dataset.h;
+    if(r.classList.contains('sel')){r.classList.remove('sel');showSummary();}
+    else{rows.querySelectorAll('.rail').forEach(x=>x.classList.remove('sel'));r.classList.add('sel');breakdown(`${fmt(h)} – ${fmt(h+1)}`,'how this hour went',day[h]||[]);}
+  }));
+  showSummary();
+}
+
+function renderWeek(){
+  view.innerHTML=`<div class="head"><span class="big">This week</span><span class="scalekey">drift <span class="scalebar"></span> on-task</span></div><div class="weekgrid" id="wg"></div>`;
+  const wg=view.querySelector('#wg');
+  wg.style.gridTemplateColumns=`40px repeat(7,1fr)`;
+  wg.appendChild(el('div','wh',''));
+  DAYS.forEach((d,i)=>wg.appendChild(el('div','wd',`${d}<small>${DATES[i]}</small>`)));
+  HOURS.forEach(h=>{
+    wg.appendChild(el('div','wh',fmt(h)));
+    DAYS.forEach((_,d)=>{
+      const c=document.createElement('div');c.className='wcell';c.style.background=cellColor(WEEK[d][h]||[]);
+      c.title=`${DAYS[d]} ${fmt(h)}`;
+      c.addEventListener('click',()=>{
+        if(c.classList.contains('sel')){c.classList.remove('sel');showSummary();}
+        else{wg.querySelectorAll('.wcell').forEach(x=>x.classList.remove('sel'));c.classList.add('sel');breakdown(`${DAYS[d]} · ${fmt(h)}–${fmt(h+1)}`,'how this hour went',WEEK[d][h]||[]);}
+      });
+      wg.appendChild(c);
+    });
+  });
+  // per-day totals
+  wg.appendChild(el('div','wh',''));
+  DAYS.forEach((_,d)=>{const{foc,act}=dayTotal(WEEK[d]);wg.appendChild(el('div','wtot',`${Math.floor(foc/60)}h${foc%60}`));});
+  showSummary();
+}
+function el(t,c,h){const e=document.createElement(t);e.className=c;e.innerHTML=h;return e;}
+
+document.getElementById('toggle').addEventListener('click',e=>{
+  const v=e.target.dataset.v;if(!v||v===mode)return;mode=v;
+  [...document.querySelectorAll('#toggle span')].forEach(s=>s.classList.toggle('on',s.dataset.v===v));
+  mode==='day'?renderDay():renderWeek();
+});
+renderDay();
+</script>
+</body>
+</html>

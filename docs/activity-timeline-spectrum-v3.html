@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity rail — green→red spectrum (v3)</title>
+<style>
+  :root{
+    --bg:#0a0a0d; --surface:#141319; --surface2:#1b1922; --line:#26242e;
+    --text:#ECEAF0; --muted:#8b8896; --faint:#5a5763; --coral:#F38B5C;
+    --green:#46C28A; --amber:#D9B24C; --red:#E5484D; --idle:#221f29;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;padding:34px;}
+  .wrap{max-width:920px;margin:0 auto;}
+  .top{display:flex;align-items:center;gap:16px;margin-bottom:4px;}
+  .top h1{font-size:24px;font-weight:700;letter-spacing:-.02em;}
+  .seg{display:flex;background:var(--surface2);border-radius:9px;padding:3px;font-size:13px;font-weight:600;}
+  .seg span{padding:5px 14px;border-radius:7px;color:var(--muted);}
+  .seg .on{background:var(--coral);color:#1a0f08;}
+  .nav{color:var(--muted);font-weight:600;}
+  .cap{color:var(--muted);font-size:13px;margin:2px 0 16px;}
+  .cap b{color:var(--coral);}
+
+  .grid{display:grid;grid-template-columns:1fr 300px;gap:16px;align-items:start;}
+  .timeline{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 14px 14px 0;position:relative;}
+  .head{display:flex;align-items:center;justify-content:space-between;padding:0 8px 12px 64px;}
+  .head .big{font-size:15px;font-weight:700;}
+  .scalekey{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:11px;}
+  .scalebar{width:90px;height:7px;border-radius:4px;background:linear-gradient(90deg,var(--red),var(--amber),var(--green));}
+
+  .rows{position:relative;}
+  .hour{position:relative;height:74px;border-top:1px solid var(--line);}
+  .hour:first-child{border-top:none;}
+  .hl{position:absolute;left:0;top:-8px;width:50px;text-align:right;color:var(--faint);font-size:11.5px;}
+  .rail{position:absolute;left:60px;top:3px;bottom:3px;width:14px;border-radius:5px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;}
+  .rail:hover{outline:1.5px solid rgba(255,255,255,.35);outline-offset:1px;}
+  .rail.sel{outline:2px solid var(--coral);outline-offset:1px;}
+  .cell{width:100%;}
+  .plane{position:absolute;left:86px;right:10px;top:0;bottom:0;}
+  .blk{position:absolute;left:0;right:0;border-radius:11px;padding:9px 13px;background:rgba(243,139,92,.08);border:1px solid rgba(243,139,92,.5);}
+  .blk .bt{font-weight:700;font-size:13.5px;}
+  .blk .bs{color:var(--muted);font-size:12px;margin-top:1px;}
+  .nowline{position:absolute;left:60px;right:8px;height:2px;background:var(--coral);z-index:5;}
+  .nowline::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--coral);}
+
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;position:sticky;top:20px;}
+  .panel h3{font-size:15px;font-weight:700;} .panel .sub{color:var(--muted);font-size:12px;margin:2px 0 14px;}
+  .row{display:flex;align-items:center;gap:10px;margin:9px 0;}
+  .row .sw{width:9px;height:9px;border-radius:3px;flex:none;}
+  .row .nm{flex:none;width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;}
+  .row .bar{flex:1;height:7px;border-radius:4px;background:var(--surface2);overflow:hidden;}
+  .row .bar>i{display:block;height:100%;}
+  .row .mn{flex:none;width:40px;text-align:right;color:var(--muted);font-size:12px;}
+  .hint{color:var(--faint);font-size:11.5px;margin-top:14px;border-top:1px solid var(--line);padding-top:12px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Schedule</h1><span class="nav">‹ Today</span>
+    <div class="seg"><span class="on">Day</span><span>Week</span></div>
+  </div>
+  <div class="cap">v3 — one <b>side rail</b>, single <b>green→red</b> read (on-task → drifting), idle is faint. Click an hour to dig in. <i>Sample data.</i></div>
+
+  <div class="grid">
+    <div class="timeline">
+      <div class="head">
+        <span class="big" id="bigstat"></span>
+        <span class="scalekey">drifting <span class="scalebar"></span> on-task</span>
+      </div>
+      <div class="rows" id="rows"></div>
+    </div>
+    <div class="panel" id="panel"></div>
+  </div>
+</div>
+
+<script>
+// on-task score per kind (1 = focused/green … 0 = off-task/red); idle = faint, off the scale
+const SCORE={focused:1.0, neutral:0.55, offtask:0.05};
+const IDLE='#221f29';
+function spectrum(s){ // red→amber→green
+  const r=[229,72,77], a=[217,178,76], g=[70,194,138];
+  let c1,c2,t;
+  if(s<0.5){c1=r;c2=a;t=s/0.5;} else {c1=a;c2=g;t=(s-0.5)/0.5;}
+  const m=i=>Math.round(c1[i]+(c2[i]-c1[i])*t);
+  return `rgb(${m(0)},${m(1)},${m(2)})`;
+}
+function colorFor(kind){ return kind==='idle'?IDLE:spectrum(SCORE[kind]); }
+
+const DAY={
+  9:[['github.com','focused',42],['Slack','neutral',10],['idle','idle',8]],
+  10:[['github.com','focused',30],['stackoverflow.com','focused',12],['x.com','offtask',12],['idle','idle',6]],
+  11:[['notion.so','focused',28],['Gmail','neutral',14],['youtube.com','offtask',18]],
+  12:[['idle','idle',40],['Slack','neutral',12],['doordash.com','offtask',8]],
+  13:[['Figma','focused',46],['idle','idle',14]],
+  14:[['github.com','focused',31],['youtube.com','offtask',12],['Slack','neutral',8],['idle','idle',9]],
+  15:[['leetcode.com','focused',38],['youtube.com','offtask',22]],
+  16:[['leetcode.com','focused',28],['reddit.com','offtask',20],['idle','idle',12]],
+  17:[['Gmail','neutral',18],['Slack','neutral',24],['idle','idle',18]],
+};
+const HOURS=Object.keys(DAY).map(Number).sort((a,b)=>a-b), FIRST=HOURS[0], H=74;
+const PLAN=[{title:'Deep work',s:540,e:660},{title:'Interview prep',s:900,e:990}];
+const NOW=918;
+const fmt=h=>{let ap=h<12?'AM':'PM';return (h%12||12)+' '+ap;};
+
+let focusedMin=0,activeMin=0;
+HOURS.forEach(h=>DAY[h].forEach(([,k,m])=>{if(k!=='idle'){activeMin+=m;} if(k==='focused')focusedMin+=m;}));
+document.getElementById('bigstat').textContent=`${Math.floor(focusedMin/60)}h ${focusedMin%60}m focused · ${Math.round(focusedMin/activeMin*100)}% on-task`;
+
+const rows=document.getElementById('rows');
+HOURS.forEach(h=>{
+  const total=DAY[h].reduce((a,[,,m])=>a+m,0)||60;
+  const cells=DAY[h].map(([nm,k,m])=>`<div class="cell" style="height:${(m/total*100).toFixed(2)}%;background:${colorFor(k)}" title="${nm} ${m}m"></div>`).join('');
+  const row=document.createElement('div');row.className='hour';
+  row.innerHTML=`<div class="hl">${fmt(h)}</div><div class="rail" data-h="${h}">${cells}</div>`;
+  rows.appendChild(row);
+});
+const plane=document.createElement('div');plane.className='plane';
+PLAN.forEach(b=>{
+  const el=document.createElement('div');el.className='blk';
+  el.style.top=((b.s-FIRST*60)/60*H)+'px';el.style.height=((b.e-b.s)/60*H-8)+'px';
+  el.innerHTML=`<div class="bt">${b.title}</div><div class="bs">${fmt(Math.floor(b.s/60))} – ${(()=>{let h=Math.floor(b.e/60),m=b.e%60,ap=h<12?'AM':'PM';return `${h%12||12}:${String(m).padStart(2,'0')} ${ap}`})()}</div>`;
+  plane.appendChild(el);
+});
+rows.appendChild(plane);
+const now=document.createElement('div');now.className='nowline';now.style.top=((NOW-FIRST*60)/60*H)+'px';rows.appendChild(now);
+
+const panel=document.getElementById('panel');
+function showDay(){
+  panel.innerHTML=`<h3>Today</h3><div class="sub">click an hour to break it down</div>
+    <div class="row"><span class="sw" style="background:${spectrum(1)}"></span><span class="nm">On-task</span><span class="bar"><i style="width:${Math.round(focusedMin/activeMin*100)}%;background:${spectrum(1)}"></i></span><span class="mn">${focusedMin}m</span></div>
+    <div class="row"><span class="sw" style="background:${spectrum(0)}"></span><span class="nm">Drifting</span><span class="bar"><i style="width:${Math.round((activeMin-focusedMin)/activeMin*100)}%;background:${spectrum(0)}"></i></span><span class="mn">${activeMin-focusedMin}m</span></div>
+    <div class="hint">Green = on-task, red = drifting, faint = away. The block colored mostly red is where your plan and your real day disagree.</div>`;
+}
+function showHour(h){
+  document.querySelectorAll('.rail').forEach(r=>r.classList.toggle('sel',+r.dataset.h===h));
+  const items=[...DAY[h]].sort((a,b)=>b[2]-a[2]);const max=Math.max(...items.map(i=>i[2]));
+  panel.innerHTML=`<h3>${fmt(h)} – ${fmt(h+1)}</h3><div class="sub">how this hour actually went</div>`+
+    items.map(([nm,k,m])=>`<div class="row"><span class="sw" style="background:${colorFor(k)}"></span><span class="nm">${nm}</span><span class="bar"><i style="width:${(m/max*100).toFixed(0)}%;background:${colorFor(k)}"></i></span><span class="mn">${m}m</span></div>`).join('')+
+    `<div class="hint">tap the hour again to go back.</div>`;
+}
+document.querySelectorAll('.rail').forEach(r=>r.addEventListener('click',()=>{
+  const h=+r.dataset.h;
+  if(r.classList.contains('sel')){r.classList.remove('sel');showDay();} else showHour(h);
+}));
+showDay();
+</script>
+</body>
+</html>

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity Timeline on Schedule — mockup v1</title>
+<style>
+  :root{
+    --bg:#0a0a0d; --surface:#141319; --surface2:#1b1922; --line:#26242e;
+    --text:#ECEAF0; --muted:#8b8896; --faint:#5a5763;
+    --coral:#F38B5C; --gold:#E9B872;
+    --focused:#F38B5C;   /* on-task / work — brand coral */
+    --offtask:#E5484D;   /* distraction */
+    --neutral:#5B7C99;   /* comms / setup */
+    --idle:#2e2c36;      /* away */
+    --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;padding:34px;}
+  .wrap{max-width:1080px;margin:0 auto;}
+  .topbar{display:flex;align-items:center;gap:18px;margin-bottom:6px;}
+  .topbar h1{font-size:26px;font-weight:700;letter-spacing:-.02em;}
+  .seg{display:flex;background:var(--surface2);border-radius:9px;padding:3px;font-size:13px;font-weight:600;}
+  .seg span{padding:5px 14px;border-radius:7px;color:var(--muted);cursor:default;}
+  .seg .on{background:var(--coral);color:#1a0f08;}
+  .nav{color:var(--muted);font-weight:600;}
+  .pillbtn{margin-left:auto;background:linear-gradient(180deg,#F79C6E,#ED7D4C);color:#2a1407;font-weight:700;padding:9px 16px;border-radius:12px;font-size:13px;}
+  .caption{color:var(--muted);font-size:13px;margin:2px 0 18px;}
+  .caption b{color:var(--gold);}
+
+  .statbar{display:flex;gap:22px;align-items:center;padding:12px 18px;background:var(--surface);
+    border:1px solid var(--line);border-radius:12px;margin-bottom:14px;font-size:13.5px;}
+  .stat{display:flex;align-items:center;gap:8px;font-weight:600;}
+  .dot{width:9px;height:9px;border-radius:3px;}
+  .stat .v{color:var(--text);} .stat .l{color:var(--muted);font-weight:500;}
+  .statbar .spacer{margin-left:auto;color:var(--faint);font-size:12px;}
+
+  .grid{display:grid;grid-template-columns:1fr 320px;gap:16px;align-items:start;}
+
+  /* timeline */
+  .timeline{position:relative;background:var(--surface);border:1px solid var(--line);
+    border-radius:var(--radius);padding:8px 12px 8px 0;overflow:hidden;}
+  .legend{display:flex;gap:16px;padding:6px 0 10px 64px;color:var(--muted);font-size:12px;flex-wrap:wrap;}
+  .legend span{display:flex;align-items:center;gap:6px;}
+  .rows{position:relative;}
+  .hour{position:relative;height:72px;border-top:1px solid var(--line);}
+  .hour:first-child{border-top:none;}
+  .hlabel{position:absolute;left:0;top:-8px;width:50px;text-align:right;color:var(--faint);font-size:11.5px;font-variant-numeric:tabular-nums;}
+  /* actual rail */
+  .rail{position:absolute;left:60px;top:3px;bottom:3px;width:16px;border-radius:5px;overflow:hidden;
+    display:flex;flex-direction:column;cursor:pointer;box-shadow:0 0 0 1px rgba(255,255,255,.04) inset;}
+  .rail:hover{outline:1.5px solid rgba(243,139,92,.6);outline-offset:1px;}
+  .rail.sel{outline:2px solid var(--coral);outline-offset:1px;}
+  .seg-cell{width:100%;}
+  /* planned lane */
+  .plane{position:absolute;left:88px;right:10px;top:0;bottom:0;}
+  .block{position:absolute;left:0;right:0;border-radius:11px;padding:9px 13px;
+    background:rgba(243,139,92,.09);border:1px solid rgba(243,139,92,.55);}
+  .block .bt{font-weight:700;font-size:13.5px;}
+  .block .bs{color:var(--muted);font-size:12px;margin-top:1px;}
+  .nowline{position:absolute;left:60px;right:8px;height:2px;background:var(--coral);z-index:5;}
+  .nowline::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--coral);}
+
+  /* detail side panel */
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;position:sticky;top:20px;}
+  .panel h3{font-size:15px;font-weight:700;}
+  .panel .sub{color:var(--muted);font-size:12px;margin:2px 0 14px;}
+  .row{display:flex;align-items:center;gap:10px;margin:9px 0;}
+  .row .sw{width:9px;height:9px;border-radius:3px;flex:none;}
+  .row .nm{flex:none;width:118px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;}
+  .row .bar{flex:1;height:7px;border-radius:4px;background:var(--surface2);overflow:hidden;}
+  .row .bar > i{display:block;height:100%;border-radius:4px;}
+  .row .mn{flex:none;width:42px;text-align:right;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;}
+  .hint{color:var(--faint);font-size:11.5px;margin-top:14px;border-top:1px solid var(--line);padding-top:12px;}
+  .totline{display:flex;gap:14px;margin-bottom:14px;font-size:12px;color:var(--muted);}
+  .totline b{color:var(--text);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1>Schedule</h1>
+    <span class="nav">‹ &nbsp; Today</span>
+    <div class="seg"><span class="on">Day</span><span>Week</span></div>
+    <div class="pillbtn">✦ Plan my day</div>
+  </div>
+  <div class="caption">Mockup v1 — your <b>actual</b> time (left rail) overlaid on your <b>plan</b> (blocks). Click any hour to dig in. <i>Sample data.</i></div>
+
+  <div class="statbar" id="statbar"></div>
+
+  <div class="grid">
+    <div class="timeline">
+      <div class="legend">
+        <span><i class="dot" style="background:var(--focused)"></i>Focused / on-task</span>
+        <span><i class="dot" style="background:var(--offtask)"></i>Off-task</span>
+        <span><i class="dot" style="background:var(--neutral)"></i>Comms / setup</span>
+        <span><i class="dot" style="background:var(--idle)"></i>Idle / away</span>
+      </div>
+      <div class="rows" id="rows"></div>
+    </div>
+    <div class="panel" id="panel"></div>
+  </div>
+</div>
+
+<script>
+const COLORS = {focused:'#F38B5C', offtask:'#E5484D', neutral:'#5B7C99', idle:'#2e2c36'};
+const LABEL  = {focused:'Focused', offtask:'Off-task', neutral:'Comms', idle:'Idle'};
+
+// Sample day: hour -> activity segments (minutes within that hour)
+const DAY = {
+  9:  [['github.com','focused',42],['Slack','neutral',10],['idle','idle',8]],
+  10: [['github.com','focused',30],['stackoverflow.com','focused',12],['x.com','offtask',12],['idle','idle',6]],
+  11: [['notion.so','focused',28],['Gmail','neutral',14],['youtube.com','offtask',18]],
+  12: [['idle','idle',40],['Slack','neutral',12],['doordash.com','offtask',8]],
+  13: [['Figma','focused',46],['idle','idle',14]],
+  14: [['github.com','focused',31],['youtube.com','offtask',12],['Slack','neutral',8],['idle','idle',9]],
+  15: [['leetcode.com','focused',38],['youtube.com','offtask',22]],
+  16: [['leetcode.com','focused',28],['reddit.com','offtask',20],['idle','idle',12]],
+  17: [['Gmail','neutral',18],['Slack','neutral',24],['idle','idle',18]],
+};
+const HOURS = Object.keys(DAY).map(Number).sort((a,b)=>a-b);
+const PLAN = [
+  {title:'Deep work — ship ledger', s:9*60, e:11*60},
+  {title:'Interview prep', s:15*60, e:16*60+30},
+];
+const NOW = 15*60+18; // 3:18 PM, matches the screenshot
+const H = 72;
+
+function fmt(h){ const ap=h<12?'AM':'PM'; let hr=h%12; if(hr===0)hr=12; return hr+' '+ap; }
+function mm(min){ const h=Math.floor(min/60), m=min%60; return h?`${h}h ${m}m`:`${m}m`; }
+
+// ---- day totals ----
+const tot = {focused:0,offtask:0,neutral:0,idle:0};
+HOURS.forEach(h=>DAY[h].forEach(([,k,m])=>tot[k]+=m));
+document.getElementById('statbar').innerHTML =
+  ['focused','offtask','neutral','idle'].map(k=>
+    `<div class="stat"><i class="dot" style="background:${COLORS[k]}"></i><span class="v">${mm(tot[k])}</span> <span class="l">${LABEL[k].toLowerCase()}</span></div>`
+  ).join('') + `<span class="spacer">tracked automatically · all day, not just sessions</span>`;
+
+// ---- timeline rows ----
+const rows = document.getElementById('rows');
+HOURS.forEach(h=>{
+  const total = DAY[h].reduce((a,[,,m])=>a+m,0) || 60;
+  const segs = DAY[h].map(([nm,k,m])=>`<div class="seg-cell" style="height:${(m/total*100).toFixed(2)}%;background:${COLORS[k]}" title="${nm} · ${m}m"></div>`).join('');
+  const row = document.createElement('div');
+  row.className='hour';
+  row.innerHTML = `<div class="hlabel">${fmt(h)}</div>
+     <div class="rail" data-h="${h}">${segs}</div>`;
+  rows.appendChild(row);
+});
+
+// ---- planned blocks layer ----
+const plane = document.createElement('div'); plane.className='plane';
+const firstH = HOURS[0];
+PLAN.forEach(b=>{
+  const top = (b.s - firstH*60)/60 * H;
+  const hgt = (b.e - b.s)/60 * H;
+  const el = document.createElement('div'); el.className='block';
+  el.style.top = top+'px'; el.style.height = (hgt-8)+'px';
+  el.innerHTML = `<div class="bt">${b.title}</div><div class="bs">${fmt(Math.floor(b.s/60))} – ${(()=>{let h=Math.floor(b.e/60),m=b.e%60,ap=h<12?'AM':'PM',hr=h%12||12;return `${hr}:${String(m).padStart(2,'0')} ${ap}`})()}</div>`;
+  plane.appendChild(el);
+});
+rows.appendChild(plane);
+
+// now line
+const now = document.createElement('div'); now.className='nowline';
+now.style.top = ((NOW - firstH*60)/60*H)+'px';
+rows.appendChild(now);
+
+// ---- detail panel ----
+const panel = document.getElementById('panel');
+function showDay(){
+  panel.innerHTML = `<h3>Today</h3><div class="sub">9:00 AM – now · click an hour to break it down</div>` +
+    ['focused','offtask','neutral','idle'].map(k=>barRow(LABEL[k],k,tot[k],Math.max(...Object.values(tot)))).join('') +
+    `<div class="hint">The colored strip on the left is what you actually did, on the same hours as your plan. Notice the red inside <b>Interview prep</b> (3–4:30) — that's drift the plan can't see on its own.</div>`;
+}
+function barRow(name,kind,min,max){
+  return `<div class="row"><span class="sw" style="background:${COLORS[kind]}"></span>
+    <span class="nm">${name}</span>
+    <span class="bar"><i style="width:${(min/max*100).toFixed(0)}%;background:${COLORS[kind]}"></i></span>
+    <span class="mn">${min}m</span></div>`;
+}
+function showHour(h){
+  document.querySelectorAll('.rail').forEach(r=>r.classList.toggle('sel', +r.dataset.h===h));
+  const items = [...DAY[h]].sort((a,b)=>b[2]-a[2]);
+  const max = Math.max(...items.map(i=>i[2]));
+  panel.innerHTML = `<h3>${fmt(h)} – ${fmt(h+1)}</h3><div class="sub">how this hour actually went</div>` +
+    items.map(([nm,k,m])=>barRow(nm,k,m,max)).join('') +
+    `<div class="hint">▸ tap the same hour again, or pick another. Sites you go over a daily limit on would show a 🔒 here.</div>`;
+}
+document.querySelectorAll('.rail').forEach(r=>{
+  r.addEventListener('click',()=>{
+    const h=+r.dataset.h;
+    if(r.classList.contains('sel')){ r.classList.remove('sel'); showDay(); }
+    else showHour(h);
+  });
+});
+showDay();
+</script>
+</body>
+</html>
