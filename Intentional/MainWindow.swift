@@ -627,6 +627,21 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                 appDelegate?.postLog("📋 SAVE_PLAN_FIRST_PROMPT: enabled=\(enabled)")
             }
 
+        case "SAVE_FORCE_MORNING_PLANNING":
+            // Toggle the Morning Planning Gate (FocusMonitor.morningGateEnabled reads
+            // `forceMorningPlanningEnabled`). Disabling is a loosening action — under
+            // Strict Mode it's partner-gated (same window as block-rule loosening).
+            if let enabled = body["enabled"] as? Bool {
+                if !enabled && forceMorningPlanningLockEngaged() {
+                    appDelegate?.postLog("🔒 SAVE_FORCE_MORNING_PLANNING(off) refused — strict, no unlock window")
+                    callJS("typeof showToast === 'function' && showToast('Strict Mode — turning off morning planning needs a partner code', 'error')")
+                    callJS("var t=document.getElementById('force-morning-planning-toggle'); if(t) t.checked=true;")
+                    return
+                }
+                UserDefaults.standard.set(enabled, forKey: "forceMorningPlanningEnabled")
+                appDelegate?.postLog("☀️ SAVE_FORCE_MORNING_PLANNING: enabled=\(enabled)")
+            }
+
         // LEGACY (R6, 2026-06-11): the Always Allowed Settings page is gone —
         // ✅ rules on the Rules page own this concept now (migrated by
         // RulesMigration). No-op aliases for one release cycle; the SAVE
@@ -1177,6 +1192,7 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         result["theme"] = (savedSettings["theme"] as? String) ?? "iridescent"
         result["strictModeEnabled"] = UserDefaults.standard.bool(forKey: "strictModeEnabled")
         result["planFirstPromptEnabled"] = UserDefaults.standard.bool(forKey: "planFirstPromptEnabled")
+        result["forceMorningPlanningEnabled"] = UserDefaults.standard.bool(forKey: "forceMorningPlanningEnabled")
         // Calm-Down D2: global strictness dial. ScheduleManager reconciles this
         // on launch; "gentle" is the fresh-install default.
         result["strictnessLevel"] = UserDefaults.standard.string(forKey: "strictnessLevel") ?? "gentle"
@@ -1754,6 +1770,28 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         }
         if let locks = json["strictModeLocks"] as? [String: Any],
            let v = locks["block_rules"] as? Bool, v == false {
+            return false   // user opted this item out of the lock set
+        }
+        if let unlockUntil = json["temporaryUnlockUntil"] as? String,
+           let date = ISO8601DateFormatter().date(from: unlockUntil), date > Date() {
+            return false   // active partner-unlock window — loosening allowed
+        }
+        return true
+    }
+
+    /// Mirror of `blockRulesLockEngaged` for the Morning Planning Gate. True when
+    /// Strict Mode is on, the `morning_planning` lock item is not explicitly opted
+    /// out, and there is no active partner-unlock window. Disabling the gate while
+    /// this returns true is refused (it's a loosening action).
+    func forceMorningPlanningLockEngaged() -> Bool {
+        guard appDelegate?.daemonClient.isStrictModeEnabledSync() == true else { return false }
+        var json: [String: Any] = [:]
+        if let data = try? Data(contentsOf: settingsFileURL),
+           let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            json = j
+        }
+        if let locks = json["strictModeLocks"] as? [String: Any],
+           let v = locks["morning_planning"] as? Bool, v == false {
             return false   // user opted this item out of the lock set
         }
         if let unlockUntil = json["temporaryUnlockUntil"] as? String,

@@ -5419,6 +5419,16 @@ body.theme-effects-warm::after {
             <span class="toggle-track"></span>
           </label>
         </div>
+        <div class="setting-row" style="padding:4px 16px 14px;">
+          <div style="flex:1;">
+            <div class="setting-label">Force morning planning</div>
+            <div class="setting-desc">On = a full-screen "plan your day" appears the first time you use your Mac each morning. Until you plan most of your day, all web browsers stay locked (everything else works).</div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="force-morning-planning-toggle" onchange="onForceMorningPlanningToggle(this.checked)">
+            <span class="toggle-track"></span>
+          </label>
+        </div>
       </div>
 
       <!-- Strictness dial lives in Settings → Strictness (Calm-Down D2).
@@ -6480,6 +6490,28 @@ function onPlanFirstPromptToggle(enabled) {
 }
 window.onPlanFirstPromptToggle = onPlanFirstPromptToggle;
 
+// Morning Planning Gate feature toggle. Persists via SAVE_FORCE_MORNING_PLANNING →
+// UserDefault `forceMorningPlanningEnabled` → read by FocusMonitor.morningGateEnabled().
+// Disabling is a loosening action: under Strict Mode (no active unlock window) we
+// revert the toggle and route into the partner-unlock flow. The Swift handler
+// (SAVE_FORCE_MORNING_PLANNING) is the real enforcement; this is the UX.
+function onForceMorningPlanningToggle(enabled) {
+  if (!enabled) {
+    var s = window._strictModeState || {};
+    if (s.enabled && !s.isUnlocked) {
+      var t = document.getElementById('force-morning-planning-toggle');
+      if (t) t.checked = true;
+      sendMessage({ type: 'OPEN_PARTNER_UNLOCK_SHEET', purpose: 'morning_planning' });
+      return;
+    }
+  }
+  sendMessage({ type: 'SAVE_FORCE_MORNING_PLANNING', enabled: !!enabled });
+  if (typeof showToast === 'function') {
+    showToast(enabled ? 'Morning planning: ON' : 'Morning planning: OFF');
+  }
+}
+window.onForceMorningPlanningToggle = onForceMorningPlanningToggle;
+
 function onStrictModeToggle(checked) {
   var s = window._strictModeState;
   if (checked) {
@@ -6611,6 +6643,11 @@ window._strictModeLocksResult = function(res) {
       var planToggle = document.getElementById('plan-first-prompt-toggle');
       if (planToggle && typeof data.planFirstPromptEnabled === 'boolean') {
         planToggle.checked = data.planFirstPromptEnabled;
+      }
+      // Morning Planning Gate toggle state — pushed in from Swift via GET_SETTINGS.
+      var fmpToggle = document.getElementById('force-morning-planning-toggle');
+      if (fmpToggle && typeof data.forceMorningPlanningEnabled === 'boolean') {
+        fmpToggle.checked = data.forceMorningPlanningEnabled;
       }
       _updateStrictModeUI();
       if (typeof refreshSidebarStrictPill === 'function') refreshSidebarStrictPill();

@@ -393,6 +393,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // Free-time nag and the session-start intent prompt are OFF until
             // the user deliberately enables them.
             "planFirstPromptEnabled": false,
+            // Morning Planning Gate (2026-06-18): full-screen plan-your-day takeover
+            // on first use after wake; browsers stay locked until a substantive day
+            // plan is committed. Default ON (FocusMonitor.morningGateEnabled treats an
+            // unregistered key as true; registering keeps the two in sync).
+            "forceMorningPlanningEnabled": true,
             "sessionStartPromptEnabled": false,
             // Coach suppression gate (C5 safety rail, 2026-06-12): mute valve +
             // "I need this" 30-min escape + last-nudge rate limit.
