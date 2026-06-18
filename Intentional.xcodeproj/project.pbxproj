@@ -90,6 +90,7 @@
 		BD00011F00000000000001 /* CoachChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00012000000000000001 /* CoachChatView.swift */; };
 		BD00012100000000000001 /* PlanlessGateOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00012200000000000001 /* PlanlessGateOverlay.swift */; };
 		BD00012400000000000001 /* PlanCoverageCalc.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00012300000000000001 /* PlanCoverageCalc.swift */; };
+		BD00012600000000000001 /* ActivitySegmenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00012500000000000001 /* ActivitySegmenter.swift */; };
 		BD00011D00000000000001 /* CoachSuppression.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00011E00000000000001 /* CoachSuppression.swift */; };
 		BD00010700000000000001 /* EnforcementResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00010800000000000001 /* EnforcementResolver.swift */; };
 		BD00000300000000000001 /* IntentionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00000400000000000001 /* IntentionStore.swift */; };
@@ -241,6 +242,7 @@
 		BD00012000000000000001 /* CoachChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachChatView.swift; sourceTree = "<group>"; };
 		BD00012200000000000001 /* PlanlessGateOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanlessGateOverlay.swift; sourceTree = "<group>"; };
 		BD00012300000000000001 /* PlanCoverageCalc.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanCoverageCalc.swift; sourceTree = "<group>"; };
+		BD00012500000000000001 /* ActivitySegmenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivitySegmenter.swift; sourceTree = "<group>"; };
 		BD00011E00000000000001 /* CoachSuppression.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachSuppression.swift; sourceTree = "<group>"; };
 		BD00010800000000000001 /* EnforcementResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnforcementResolver.swift; sourceTree = "<group>"; };
 		BD00000400000000000001 /* IntentionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentionStore.swift; sourceTree = "<group>"; };
@@ -360,6 +362,7 @@
 				BD00012000000000000001 /* CoachChatView.swift */,
 				BD00012200000000000001 /* PlanlessGateOverlay.swift */,
 				BD00012300000000000001 /* PlanCoverageCalc.swift */,
+				BD00012500000000000001 /* ActivitySegmenter.swift */,
 				BD00011E00000000000001 /* CoachSuppression.swift */,
 				BD00010800000000000001 /* EnforcementResolver.swift */,
 				BD0000F600000000000001 /* IntentTextMigration.swift */,
@@ -637,6 +640,7 @@
 				BD00011F00000000000001 /* CoachChatView.swift in Sources */,
 				BD00012100000000000001 /* PlanlessGateOverlay.swift in Sources */,
 				BD00012400000000000001 /* PlanCoverageCalc.swift in Sources */,
+				BD00012600000000000001 /* ActivitySegmenter.swift in Sources */,
 				BD00011D00000000000001 /* CoachSuppression.swift in Sources */,
 				BD00010700000000000001 /* EnforcementResolver.swift in Sources */,
 				BD0000F500000000000001 /* IntentTextMigration.swift in Sources */,
