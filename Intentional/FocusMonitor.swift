@@ -3274,15 +3274,19 @@ class FocusMonitor {
             }
         }
         overlay.onTakeRealBreak = { [weak self] in
+            // Snooze = dismiss the full-screen takeover ONLY. We deliberately do
+            // NOT clear morningGateShownDate (no re-show today) and we do NOT
+            // unblock anything: while the day stays unplanned, every web browser
+            // remains blocked via the derived `morningGateBrowsersBlocked` state
+            // (evaluateApp pre-gate). Browsers unlock the moment the user commits
+            // a substantive plan — that's the "everything except browsers" snooze.
             overlay.dismiss()
             self?.planlessGateOverlay = nil
-            // Allow the gate to fire again later today.
-            self?.morningGateShownDate = nil
-            self?.appDelegate?.postLog("⏸ Planless gate: real break, will re-ask")
+            self?.appDelegate?.postLog("☀️ Morning gate snoozed — browsers stay blocked until planned")
         }
         planlessGateOverlay = overlay
         overlay.show()
-        appDelegate?.postLog("🚧 Planless gate shown — 1h active, no plan today")
+        appDelegate?.postLog("☀️ Morning gate shown — no substantive plan yet")
     }
 
     private func idleEndTick() {

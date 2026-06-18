@@ -101,19 +101,19 @@ struct PlanlessGateView: View {
                 Spacer()
 
                 VStack(spacing: 0) {
-                    Text("STILL NO PLAN TODAY")
+                    Text("PLAN YOUR DAY")
                         .font(.system(size: 11, weight: .semibold))
                         .tracking(1.5)
                         .foregroundColor(accentStart.opacity(0.9))
                         .padding(.bottom, 18)
 
-                    Text("You haven't set a focus today.")
+                    Text("You haven't planned today.")
                         .font(.system(size: 26, weight: .bold))
                         .foregroundColor(textPrimary)
                         .multilineTextAlignment(.center)
                         .padding(.bottom, 10)
 
-                    Text("An hour in, still no plan. Pick something to work on — or take a real break and I'll check back.")
+                    Text("Pick what you're working on. Until you plan most of your day, your web browsers stay locked — everything else works.")
                         .font(.system(size: 15))
                         .foregroundColor(textSecondary)
                         .multilineTextAlignment(.center)
@@ -138,7 +138,7 @@ struct PlanlessGateView: View {
                     .padding(.bottom, 12)
 
                     Button(action: { viewModel.onTakeRealBreak?() }) {
-                        Text("Take a real break (30 min)")
+                        Text("Snooze (browsers stay locked)")
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(textSecondary)
                             .frame(maxWidth: .infinity)
