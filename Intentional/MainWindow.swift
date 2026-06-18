@@ -418,6 +418,9 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         case "GET_FOCUS_MODE":
             handleGetFocusMode()
 
+        case "GET_ACTIVITY_TIMELINE":
+            handleGetActivityTimeline()
+
         case "TEST_CONTENT_SAFETY":
             appDelegate?.contentSafetyMonitor?.triggerTestDetection()
 
@@ -3237,6 +3240,28 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
     private func handleGetFocusMode() {
         let stateRaw = appDelegate?.focusModeController?.state.rawValue ?? "off"
         pushFocusModeUpdate(state: FocusModeController.State(rawValue: stateRaw) ?? .off)
+    }
+
+    /// Read-only: builds the activity timeline payload (day rail + week heat-grid)
+    /// from the durable ledger + live rule sets and pushes it to the dashboard.
+    /// Nil ledger → empty-but-valid payload (never crashes).
+    private func handleGetActivityTimeline() {
+        let payload = ActivityTimelineQuery.build(
+            ledger: appDelegate?.activityTracker?.ledger,
+            ruleSets: RuleEnforcementMirror.shared.activeSets()
+        )
+        // Concise sanity line: hour count + today's focused minutes.
+        let hourCount = ((payload["day"] as? [String: Any])?["hours"] as? [[String: Any]])?.count ?? 0
+        let focusedMin = (payload["day"] as? [String: Any])?["focusedMin"] as? Int ?? 0
+        appDelegate?.postLog("📈 GET_ACTIVITY_TIMELINE: \(hourCount) hours, focusedMin=\(focusedMin)")
+
+        guard JSONSerialization.isValidJSONObject(payload),
+              let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else {
+            appDelegate?.postLog("⚠️ GET_ACTIVITY_TIMELINE: payload not serializable")
+            return
+        }
+        callJS("window._activityTimeline && window._activityTimeline(\(json))")
     }
 
     // MARK: - Focus Mode Toggle Bridge
