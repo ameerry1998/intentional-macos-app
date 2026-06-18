@@ -2392,6 +2392,19 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         let goals = body["goals"] as? [String] ?? []
         let dailyPlan = body["dailyPlan"] as? String ?? ""
 
+        // Bug #5 (2026-06-17): a dashboard "save today" used to rebuild every block
+        // with NO date/activeDays — coercing a one-off dated block into
+        // recurring-every-day (or dropping it). Preserve the one-off identity:
+        // index the existing backend rows by lowercased id so an edit that doesn't
+        // carry date/active_days inherits them from the matching row.
+        let existingById: [String: ScheduleManager.FocusBlock] = {
+            var map: [String: ScheduleManager.FocusBlock] = [:]
+            for b in appDelegate?.scheduleManager?.allBlocks ?? [] {
+                map[b.id.lowercased()] = b
+            }
+            return map
+        }()
+
         let blocks = blocksData.compactMap { dict -> ScheduleManager.FocusBlock? in
             guard let title = dict["title"] as? String,
                   let startHour = dict["startHour"] as? Int,
@@ -2408,8 +2421,39 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
             let ignoreProfile = dict["ignoreProfile"] as? Bool ?? false
             // Spec 3 (May 2026): tolerate intentionId from the picker
             let intentionId: UUID? = (dict["intentionId"] as? String).flatMap { UUID(uuidString: $0) }
+
+            let blockId = (dict["id"] as? String ?? UUID().uuidString).lowercased()
+            let existing = existingById[blockId]
+
+            // Bug #5: resolve date/activeDays. Prefer an explicit value from the
+            // payload (camel OR snake case); else inherit from the existing row so
+            // a one-off stays one-off; else default (recurring, every day) for a
+            // genuinely new block with no dating info.
+            // `date` key present → honor it (non-empty string = one-off, empty/null
+            // = recurring). `date` key absent → inherit the existing row's identity.
+            let datePresent = dict["date"] != nil
+            let payloadDate = (dict["date"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            let resolvedDate: String?
+            if datePresent {
+                resolvedDate = payloadDate  // explicit: non-empty → one-off, empty/null → recurring
+            } else if let existing = existing, existing.isOneOff {
+                resolvedDate = existing.date  // inherit one-off identity
+            } else {
+                resolvedDate = nil          // recurring (existing recurring, or brand-new)
+            }
+
+            let payloadDays = (dict["activeDays"] as? [Int]) ?? (dict["active_days"] as? [Int])
+            let resolvedDays: [Int]?
+            if let days = payloadDays, !days.isEmpty {
+                resolvedDays = days
+            } else if let existing = existing {
+                resolvedDays = existing.activeDays  // inherit recurrence pattern
+            } else {
+                resolvedDays = nil          // FocusBlock.init defaults to every-day
+            }
+
             return ScheduleManager.FocusBlock(
-                id: (dict["id"] as? String ?? UUID().uuidString).lowercased(),
+                id: blockId,
                 title: title,
                 description: dict["description"] as? String ?? "",
                 startHour: startHour,
@@ -2418,7 +2462,9 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                 endMinute: endMinute,
                 blockType: blockType,
                 ignoreProfile: ignoreProfile,
-                intentionId: intentionId
+                intentionId: intentionId,
+                date: resolvedDate,
+                activeDays: resolvedDays
             )
         }
 
