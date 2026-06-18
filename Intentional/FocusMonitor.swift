@@ -703,6 +703,19 @@ class FocusMonitor {
         }
         return morningPlanUnsatisfied()
     }
+
+    /// Continuous: while true, every web browser is treated as a blocked app
+    /// (overlay on focus) until the user commits a substantive plan. Same
+    /// predicate as the full-screen trigger minus the once/day stamp — so
+    /// browsers stay blocked all day until planned, even after the takeover is
+    /// dismissed.
+    var morningGateBrowsersBlocked: Bool { morningGateEngaged() }
+
+    /// Bundle IDs of all known/installed web browsers.
+    private func browserBundleIds() -> Set<String> {
+        appDelegate?.browserMonitor?.allBrowserBundleIds() ?? []
+    }
+
     /// When the idle timer last ticked — recency guard so the first post-wake
     /// tick doesn't double-fire alongside handleSystemWake().
     private var lastIdleTickAt: Date?
@@ -1937,6 +1950,15 @@ class FocusMonitor {
         // we still hit the existing distractingAppBundleIds branch below (which
         // gives the full session-style UX). Here we only handle the
         // "no session, but a rule says block this app" case.
+        // Morning planning gate: while engaged, ALL web browsers are blocked
+        // (the snooze contract — "everything except browsers until you plan").
+        if let bid = app.bundleIdentifier,
+           morningGateBrowsersBlocked,
+           browserBundleIds().contains(bid) {
+            handleMorningGateBlockedBrowser(app: app, bundleId: bid)
+            return
+        }
+
         if let bidStandalone = app.bundleIdentifier,
            standaloneBlockedBundleIds.contains(bidStandalone),
            focusModeController?.isOn != true {
@@ -3786,6 +3808,40 @@ class FocusMonitor {
             reason: "App blocked by rule",
             focusDurationMinutes: 0,
             isNoPlan: false,
+            displayName: appName
+        )
+    }
+
+    /// Morning planning gate: every web browser is blocked until the user
+    /// commits a substantive day plan. Mirrors handleStandaloneBlockedApp but
+    /// with plan-your-day copy; isNoPlan:true routes the overlay CTA to open
+    /// Intentional (the planning surface).
+    private func handleMorningGateBlockedBrowser(app: NSRunningApplication, bundleId bid: String) {
+        let appName = app.localizedName ?? bid
+        debugLog("☀️🛡 \(appName) blocked — morning plan not committed yet")
+        stopBrowserPolling()
+        stopWorkTickTimer()
+        stopNeutralTickTimer()
+        logAssessment(
+            title: appName,
+            intention: "",
+            relevant: false,
+            confidence: 100,
+            reason: "Plan your day to use the browser",
+            action: "overlay",
+            isEvent: true
+        )
+        cancelGracePeriod()
+        warnedTargets.insert(bid)
+        currentTarget = appName
+        currentTargetKey = bid
+        isCurrentlyIrrelevant = true
+        deepWorkTimerController?.update(isDistracted: true)
+        showOverlay(
+            intention: "Plan your day",
+            reason: "Browsers are locked until you plan your day.",
+            focusDurationMinutes: 0,
+            isNoPlan: true,
             displayName: appName
         )
     }

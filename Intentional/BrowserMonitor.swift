@@ -260,6 +260,11 @@ class BrowserMonitor: NSObject, UNUserNotificationCenterDelegate {
         return browsers
     }
 
+    /// All known + discovered web browser bundle identifiers.
+    func allBrowserBundleIds() -> Set<String> {
+        return Set(browsers.keys)
+    }
+
     private func requestNotificationPermissions() {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
