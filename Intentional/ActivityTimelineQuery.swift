@@ -137,10 +137,31 @@ enum ActivityTimelineQuery {
         calendar: Calendar,
         includeItems: Bool
     ) -> [[String: Any]] {
+        // Split each segment at hour boundaries so every hour gets exactly the
+        // portion that occurred within it. Bucketing a whole segment by its START
+        // hour mis-files anything that crosses :00 — e.g. an Away stretch 9:59→10:16
+        // would dump all 17 min onto 9 PM and leave 10 PM looking empty.
         var byHour: [Int: [ActivitySegment]] = [:]
         for seg in segs {
-            let h = calendar.component(.hour, from: seg.start)
-            byHour[h, default: []].append(seg)
+            var cursor = seg.start
+            while cursor < seg.end {
+                let comps = calendar.dateComponents([.year, .month, .day, .hour], from: cursor)
+                guard let hourStart = calendar.date(from: comps),
+                      let nextHour = calendar.date(byAdding: .hour, value: 1, to: hourStart) else {
+                    // Fallback: attribute the remainder to the cursor's hour, unsplit.
+                    let h = calendar.component(.hour, from: cursor)
+                    byHour[h, default: []].append(ActivitySegment(
+                        bundleId: seg.bundleId, appName: seg.appName, domain: seg.domain,
+                        start: cursor, end: seg.end, category: seg.category))
+                    break
+                }
+                let pieceEnd = min(seg.end, nextHour)
+                let h = calendar.component(.hour, from: cursor)
+                byHour[h, default: []].append(ActivitySegment(
+                    bundleId: seg.bundleId, appName: seg.appName, domain: seg.domain,
+                    start: cursor, end: pieceEnd, category: seg.category))
+                cursor = pieceEnd
+            }
         }
 
         var out: [[String: Any]] = []
