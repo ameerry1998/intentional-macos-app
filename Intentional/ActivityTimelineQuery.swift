@@ -170,9 +170,13 @@ enum ActivityTimelineQuery {
     ) -> [[String: Any]] {
         struct Bucket { var seconds = 0.0; var score = 0.0 }
         var buckets: [String: Bucket] = [:]
+        var idleSeconds = 0.0
 
         for seg in segs {
-            guard let s = SegmentClassifier.score(seg, inputs) else { continue }  // skip idle
+            guard let s = SegmentClassifier.score(seg, inputs) else {
+                idleSeconds += seg.durationSeconds   // away-time → shown as its own band
+                continue
+            }
             let key = (seg.domain?.isEmpty == false ? seg.domain! : seg.appName)
             var b = buckets[key] ?? Bucket()
             b.seconds += seg.durationSeconds
@@ -186,13 +190,19 @@ enum ActivityTimelineQuery {
             .sorted { $0.seconds > $1.seconds }
             .prefix(6)
 
-        return sorted.map { entry in
+        var items: [[String: Any]] = sorted.map { entry in
             [
                 "name": entry.name,
                 "kind": kind(for: entry.score),
                 "minutes": minutes(entry.seconds),
             ]
         }
+        // Surface away-time explicitly so the hour accounts for the full 60 min
+        // instead of silently dropping idle stretches.
+        if idleSeconds > 0 {
+            items.append(["name": "Away", "kind": "idle", "minutes": minutes(idleSeconds)])
+        }
+        return items
     }
 
     // MARK: - Empty payload

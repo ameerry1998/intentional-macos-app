@@ -93,7 +93,8 @@ enum SegmentClassifier {
 
     private static func isIdle(_ seg: ActivitySegment) -> Bool {
         if seg.bundleId.isEmpty { return true }
-        if seg.appName.lowercased() == "idle" { return true }
+        if seg.bundleId.lowercased() == "idle" { return true }   // away-time sentinel
+        if seg.appName.lowercased() == "idle" || seg.appName.lowercased() == "away" { return true }
         return false
     }
 

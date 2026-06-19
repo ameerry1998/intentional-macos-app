@@ -23,7 +23,13 @@ final class ActivityTracker {
     private var timer: Timer?
 
     static let tickInterval: TimeInterval = 5
-    static let idleThreshold: TimeInterval = 60
+    /// No input for >= this → "Away". 5 minutes (not 60s) so reading a doc or
+    /// watching a video through short input gaps still counts as time on the
+    /// foreground app — the way RescueTime/Rize do it. A 60s threshold dropped
+    /// all reading/watching time as "idle", which made hours look empty.
+    static let idleThreshold: TimeInterval = 300
+    /// Sentinel target for tracked away-time, shown as its own dim band.
+    static let idleBundleId = "idle"
 
     init(appDelegate: AppDelegate?, focusMonitor: FocusMonitor?) {
         self.appDelegate = appDelegate
@@ -58,11 +64,18 @@ final class ActivityTracker {
             .combinedSessionState,
             eventType: CGEventType(rawValue: ~0)!
         )
-        let idle = idleSeconds >= Self.idleThreshold
+        let day = FocusModeController.todayLocalDateString()
+
+        // Away: no input for >= threshold. Record it as its own tracked band
+        // (instead of dropping the time) so each hour accounts for the full 60 min.
+        if idleSeconds >= Self.idleThreshold {
+            record(now: now, bundleId: Self.idleBundleId, appName: "Away", domain: nil, idle: false, day: day)
+            return
+        }
+
         let front = NSWorkspace.shared.frontmostApplication
         let bundleId = front?.bundleIdentifier
         let appName = front?.localizedName ?? bundleId ?? "unknown"
-        let day = FocusModeController.todayLocalDateString()
 
         let isBrowser = bundleId.map { focusMonitor?.isBrowserBundleId($0) ?? false } ?? false
         if isBrowser, let fm = focusMonitor {
@@ -70,11 +83,11 @@ final class ActivityTracker {
             // Hop back to main before touching the segmenter/rollup.
             fm.fetchTabInfoForTelemetry { [weak self] host, _ in
                 DispatchQueue.main.async {
-                    self?.record(now: now, bundleId: bundleId, appName: appName, domain: host, idle: idle, day: day)
+                    self?.record(now: now, bundleId: bundleId, appName: appName, domain: host, idle: false, day: day)
                 }
             }
         } else {
-            record(now: now, bundleId: bundleId, appName: appName, domain: nil, idle: idle, day: day)
+            record(now: now, bundleId: bundleId, appName: appName, domain: nil, idle: false, day: day)
         }
     }
 
@@ -90,7 +103,9 @@ final class ActivityTracker {
         )
         let closed = segmenter.ingest(obs)
         for seg in closed { ledger.append(seg) }
-        if !idle, let bid = bundleId {
+        // Don't spend rollup time on the away band — the per-site daily cap
+        // counts active use only.
+        if !idle, let bid = bundleId, bid != Self.idleBundleId {
             rollup.accrue(domain: domain, bundleId: bid, seconds: Self.tickInterval, day: day)
         }
     }

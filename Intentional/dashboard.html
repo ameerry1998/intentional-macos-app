@@ -13384,10 +13384,11 @@ var ActivityTimeline = (function() {
     return (h % 12 || 12) + ' ' + ap;
   }
 
-  // kind → swatch color. onTask=green, offTask=red, neutral=amber.
+  // kind → swatch color. onTask=green, offTask=red, neutral=amber, idle=faint.
   function kindColor(kind) {
     if (kind === 'onTask') return spectrum(1);
     if (kind === 'offTask') return spectrum(0);
+    if (kind === 'idle') return 'rgba(255,255,255,0.22)';  // away — dim, off the spectrum
     return spectrum(0.5);
   }
 
