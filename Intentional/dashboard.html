@@ -6918,9 +6918,17 @@ function navigateTo(pageId) {
     relevanceLogTimer = setInterval(function() {
       sendMessage({ type: 'GET_RELEVANCE_LOG' });
     }, 5000);
+    // Refresh the activity timeline so it reflects accruing activity. It fetches
+    // once at load; without this it freezes at the load-time snapshot (e.g. shows
+    // 1 min on a site you've since spent 7 min on).
+    if (timelineTimer) { clearInterval(timelineTimer); timelineTimer = null; }
+    timelineTimer = setInterval(function() {
+      if (typeof ActivityTimeline !== 'undefined') ActivityTimeline.request();
+    }, 30000);
   } else {
     if (calendarNowTimer) { clearInterval(calendarNowTimer); calendarNowTimer = null; }
     if (relevanceLogTimer) { clearInterval(relevanceLogTimer); relevanceLogTimer = null; }
+    if (timelineTimer) { clearInterval(timelineTimer); timelineTimer = null; }
   }
 }
 
