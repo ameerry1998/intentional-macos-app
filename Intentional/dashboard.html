@@ -6918,17 +6918,11 @@ function navigateTo(pageId) {
     relevanceLogTimer = setInterval(function() {
       sendMessage({ type: 'GET_RELEVANCE_LOG' });
     }, 5000);
-    // Refresh the activity timeline so it reflects accruing activity. It fetches
-    // once at load; without this it freezes at the load-time snapshot (e.g. shows
-    // 1 min on a site you've since spent 7 min on).
-    if (timelineTimer) { clearInterval(timelineTimer); timelineTimer = null; }
-    timelineTimer = setInterval(function() {
-      if (typeof ActivityTimeline !== 'undefined') ActivityTimeline.request();
-    }, 30000);
+    // Timeline auto-refresh is self-managed inside the ActivityTimeline component
+    // (startAutoRefresh), so it works regardless of whether navigateTo() ran.
   } else {
     if (calendarNowTimer) { clearInterval(calendarNowTimer); calendarNowTimer = null; }
     if (relevanceLogTimer) { clearInterval(relevanceLogTimer); relevanceLogTimer = null; }
-    if (timelineTimer) { clearInterval(timelineTimer); timelineTimer = null; }
   }
 }
 
@@ -13567,11 +13561,21 @@ var ActivityTimeline = (function() {
   function request() {
     sendMessage({ type: 'GET_ACTIVITY_TIMELINE' });
   }
+  var refreshTimer = null;
+  function startAutoRefresh() {
+    // Self-managed 30s refresh so the rail reflects accruing activity. Independent
+    // of navigateTo() — which doesn't fire on a fresh launch's default Today view,
+    // which is why the previous navigateTo-based timer never started and the
+    // display froze at the load-time snapshot.
+    if (refreshTimer) return;
+    refreshTimer = setInterval(request, 30000);
+  }
   function ensureRequested() {
     // Fetch on the first schedule render too — not only on navigation. On a fresh
     // launch the default Today view renders without a navigateTo() event, so the
     // navigation-time request never fires and the rail would stay empty.
     if (!data) request();
+    startAutoRefresh();
   }
 
   return {
