@@ -637,6 +637,12 @@ class ScheduleManager {
         if !mapped.isEmpty { lastServerSetNonEmpty = true }
         projectTodayFromAllBlocks()
         recalculateState()
+        // Notify the dashboard that the pull just refreshed today's projection.
+        // Without this, the open Schedule view keeps the pre-pull snapshot it fetched
+        // on load (which is empty on a fresh launch, since the pull lands ~2s later) —
+        // so today's blocks never appear until the user manually re-navigates. The
+        // schedule view must reflect the live schedule, not a one-time load snapshot.
+        appDelegate?.mainWindowController?.pushScheduleUpdate()
         renameLegacyScheduleFile()
         appDelegate?.postLog("📋 ScheduleManager pulled \(mapped.count) time blocks from backend (\(mapped.filter { $0.isOneOff }.count) dated)")
         // Dated-Blocks: one-shot drain of any legacy locally-staged future blocks

@@ -12046,7 +12046,10 @@ function renderCalendar() {
   scrollCalendarToTime();
   // Re-paint the activity rail — renderCalendar() rebuilds #calendar-grid and
   // wipes the rail cells; this restores them aligned to the (possibly zoomed) rows.
-  if (typeof ActivityTimeline !== 'undefined' && scheduleViewMode !== 'week') ActivityTimeline.renderDay();
+  if (typeof ActivityTimeline !== 'undefined') {
+    ActivityTimeline.ensureRequested();
+    if (scheduleViewMode !== 'week') ActivityTimeline.renderDay();
+  }
 
   if (calendarNowTimer) clearInterval(calendarNowTimer);
   calendarNowTimer = setInterval(renderNowLine, 60000);
@@ -13556,6 +13559,12 @@ var ActivityTimeline = (function() {
   function request() {
     sendMessage({ type: 'GET_ACTIVITY_TIMELINE' });
   }
+  function ensureRequested() {
+    // Fetch on the first schedule render too — not only on navigation. On a fresh
+    // launch the default Today view renders without a navigateTo() event, so the
+    // navigation-time request never fires and the rail would stay empty.
+    if (!data) request();
+  }
 
   return {
     get mode() { return (typeof scheduleViewMode !== 'undefined') ? scheduleViewMode : 'day'; },
@@ -13563,7 +13572,8 @@ var ActivityTimeline = (function() {
     render: render,
     renderDay: renderDay,
     renderWeek: renderWeek,
-    request: request
+    request: request,
+    ensureRequested: ensureRequested
   };
 })();
 
