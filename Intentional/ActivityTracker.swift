@@ -21,6 +21,12 @@ final class ActivityTracker {
     private weak var appDelegate: AppDelegate?
     private weak var focusMonitor: FocusMonitor?
     private var timer: Timer?
+    /// App Nap assertion. Without this, macOS throttles/suspends the background
+    /// app's RunLoop timers — the 5s tick stops firing for MINUTES whenever
+    /// Intentional is backgrounded (which is most of the time, since the user
+    /// works in other apps), leaving multi-minute holes in the day. `.userInitiated`
+    /// disables App Nap (keeps our timer firing) WITHOUT blocking system sleep.
+    private var napAssertion: NSObjectProtocol?
 
     static let tickInterval: TimeInterval = 5
     /// No input for >= this → "Away". 5 minutes (not 60s) so reading a doc or
@@ -41,18 +47,24 @@ final class ActivityTracker {
         let day = FocusModeController.todayLocalDateString()
         rollup.rebuild(fromTodaySegments: ledger.todaySegments(day: day), day: day)
 
+        // Keep the 5s tick firing when backgrounded — otherwise App Nap suspends
+        // it for minutes and the day is full of holes.
+        napAssertion = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiated, reason: "Continuous activity tracking (5s tick)")
+
         let t = Timer(timeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
             self?.tick()
         }
         t.tolerance = 1
         RunLoop.main.add(t, forMode: .common)
         timer = t
-        appDelegate?.postLog("📊 ActivityTracker started (5s tick)")
+        appDelegate?.postLog("📊 ActivityTracker started (5s tick, App Nap disabled)")
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
+        if let a = napAssertion { ProcessInfo.processInfo.endActivity(a); napAssertion = nil }
         flushNow()
     }
 
