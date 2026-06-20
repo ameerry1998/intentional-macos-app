@@ -1093,6 +1093,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                         self.postLog("🔌 Focus signal: ignoring puck-triggered start (puck = alarm only for now)")
                         return
                     }
+                    // Mac runs its OWN scheduled blocks locally (correct local time).
+                    // The backend schedule cron fires them in UTC (hours early) and
+                    // they'd otherwise wrap into a synthetic "ends 23:59" phantom.
+                    // Mirror the FocusStatePoller ignore. (Backend cron tz bug still
+                    // needs its own fix for iOS — see time_block_scheduler.py.)
+                    if triggeredBy == "schedule" {
+                        self.postLog("🔌 Focus signal: ignoring schedule-triggered start (Mac runs its own local schedule)")
+                        return
+                    }
                     self.focusWebSocketClient?.startHeartbeat(sessionId: sessionId)
                     // Cross-device start: the user is on the originating device
                     // (iPhone), not at the Mac. Auto-engage so enforcement
