@@ -128,6 +128,20 @@ final class FocusStatePoller {
             return
         }
 
+        // The Mac runs its OWN scheduled blocks locally (ScheduleManager →
+        // onBlockChanged → FocusModeController.activate, in correct LOCAL time).
+        // The backend's schedule cron fires the same blocks but compares the
+        // block's local hour against UTC, so it starts them (tz-offset) hours
+        // early — and the Mac, having no matching local block at that time,
+        // wraps them in a synthetic "ends 23:59" session (the phantom). Ignore
+        // backend schedule-triggered sessions here; the local schedule is
+        // authoritative for the Mac. (Backend cron tz bug still needs its own
+        // fix for iOS — see time_block_scheduler.py.)
+        if triggeredBy == "schedule" {
+            appDelegate?.postLog("🔄 FocusStatePoller: ignoring schedule-triggered session (Mac runs its own local schedule)")
+            return
+        }
+
         if active && !prevActive {
             appDelegate?.postLog("🔄 FocusStatePoller: detected START (session: \(sessionId ?? "-"), triggeredBy: \(triggeredBy), intentionId: \(intentionId?.uuidString ?? "-"))")
             engage(triggeredBy: triggeredBy, intentionId: intentionId, sessionId: sessionId)
