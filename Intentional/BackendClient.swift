@@ -870,7 +870,12 @@ class BackendClient {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-        let payload = ["device_id": deviceId]
+        // Send the device's IANA timezone so the backend fires scheduled blocks
+        // in the user's LOCAL time (the scheduler runs in UTC otherwise).
+        let payload: [String: Any] = [
+            "device_id": deviceId,
+            "timezone": TimeZone.current.identifier,
+        ]
 
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: payload)
