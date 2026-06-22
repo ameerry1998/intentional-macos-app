@@ -4255,39 +4255,43 @@ class FocusMonitor {
     /// If rejected: escalates enforcement (Deep Work → overlay, Focus Hours → persistent nudge).
     private func handleJustification(text: String) {
         guard let scorer = relevanceScorer,
-              let block = scheduleManager?.currentBlock,
               let manager = scheduleManager else {
-            appDelegate?.postLog("💬 Justification: no scorer/block — rejecting")
+            appDelegate?.postLog("💬 Justification: no scorer/manager — rejecting")
             escalateAfterRejectedJustification()
             return
         }
 
         let targetKey = currentTargetKey
         let displayName = currentTarget
-        let blockType = block.blockType
+        // S0: blockType still comes from the calendar block when one exists; otherwise
+        // an on-the-fly session re-scores justifications under Focus-Hours semantics.
+        let blockType = scheduleManager?.currentBlock?.blockType ?? .focusHours
 
         appDelegate?.postLog("💬 Justification submitted: \"\(text)\" for \"\(displayName)\"")
 
         Task {
-            // Re-run relevance check with justification as additional context.
-            // FIX-11: enrich whichever source is active (per-goal intentText preferred,
-            // legacy block.description as fallback) so the model sees consistent context.
-            var goalIntentText = ""
-            var aiEnabled = true
-            if let intentionId = block.intentionId,
-               let intention = await IntentionStore.shared.intention(id: intentionId) {
-                goalIntentText = intention.intentText ?? ""
-                aiEnabled = intention.aiScoringEnabled
+            // S0: resolve the active intent (calendar block OR live session) into ctx.
+            // When a block exists, ctx.* reproduce the legacy block-based enrichment args.
+            guard let ctx = await self.resolveScoringContext(
+                block: manager.currentBlock, period: self.focusModeController?.currentPeriod,
+                managerProfile: manager.profile) else {
+                await MainActor.run { self.escalateAfterRejectedJustification() }
+                return
             }
-            let baseDescription = goalIntentText.isEmpty ? block.description : goalIntentText
-            let enrichedDescription = "\(baseDescription)\nUser explains why this is relevant: \(text)"
+            // Re-run relevance check with justification as additional context.
+            // Enrich whichever source is active (per-goal intentText preferred,
+            // legacy block.description as fallback) so the model sees consistent context.
+            let baseDescription = ctx.intentText.isEmpty ? ctx.intentionDescription : ctx.intentText
+            let enrichedDescription = baseDescription.isEmpty
+                ? "User explains why this is relevant: \(text)"
+                : "\(baseDescription)\nUser explains why this is relevant: \(text)"
             let result = await scorer.scoreRelevance(
                 pageTitle: displayName,
-                intention: block.title,
+                intention: ctx.intention,
                 intentionDescription: enrichedDescription,
                 intentText: "",                        // already merged into intentionDescription above
-                aiScoringEnabled: aiEnabled,
-                profile: block.ignoreProfile ? "" : manager.profile,
+                aiScoringEnabled: ctx.aiScoringEnabled,
+                profile: ctx.profile,
                 dailyPlan: manager.todaySchedule?.dayNotes ?? ""
             )
 
@@ -4301,18 +4305,18 @@ class FocusMonitor {
                         self.redShiftController?.restoreColor()
                         self.deepWorkTimerController?.update(isDistracted: false)
                         self.appDelegate?.postLog("💬 Deep Work justification ACCEPTED for \"\(displayName)\" — 3 min suppression (no whitelist)")
-                        self.logAssessment(title: displayName, appName: self.currentAppName, intention: block.title,
+                        self.logAssessment(title: displayName, appName: self.currentAppName, intention: ctx.intention,
                                           relevant: true, confidence: 0, reason: "Justification accepted — red shift paused",
                                           action: "grayscale_off", isEvent: true)
                     } else {
                         // Focus Hours: scorer whitelist (page-title-specific, not hostname-wide)
-                        scorer.approvePageTitle(displayName, for: block.title)
+                        scorer.approvePageTitle(displayName, for: ctx.intention)
                     }
                     self.handleRelevantContent()
                     // Record work tick since the content is now considered relevant
                     self.tickFocusCelebration(seconds: Self.browserPollInterval)
                     self.logAssessment(
-                        title: displayName, appName: self.currentAppName, intention: block.title,
+                        title: displayName, appName: self.currentAppName, intention: ctx.intention,
                         relevant: true, confidence: result.confidence,
                         reason: "User justified: \(text)", action: "none"
                     )
@@ -4320,7 +4324,7 @@ class FocusMonitor {
                 } else {
                     // AI rejected: escalate
                     self.logAssessment(
-                        title: displayName, appName: self.currentAppName, intention: block.title,
+                        title: displayName, appName: self.currentAppName, intention: ctx.intention,
                         relevant: false, confidence: result.confidence,
                         reason: "Justification rejected: \(text)", action: blockType == .deepWork ? "blocked" : "nudge"
                     )
