@@ -2384,31 +2384,50 @@ class FocusMonitor {
     /// AppleScript runs on background queue to avoid blocking main thread 200-600ms.
     /// (Same fix as WebsiteBlocker — see CLAUDE.md Bug #9)
     private func readAndScoreActiveTab(bundleId: String) {
-        guard let manager = scheduleManager,
-              manager.currentTimeState.isWork,
-              let block = manager.currentBlock,
-              let scorer = relevanceScorer else { return }
+        guard let manager = scheduleManager, let scorer = relevanceScorer else { return }
+        // S0: score whenever enforcing — calendar block OR live (manual/on-the-fly)
+        // session. No calendar block is required anymore; the resolver supplies the
+        // session's Intention when there's no block.
+        let isEnforcing = (focusModeController?.isOn == true) || manager.currentTimeState.isWork
+        guard isEnforcing else { return }
+        let block = manager.currentBlock
+        let period = focusModeController?.currentPeriod
+        let profile = manager.profile
 
         // Read tab info on background queue — AppleScript blocks 200-600ms
         // waiting for the browser's Apple Event reply (mach_msg).
         appleScriptQueue.async { [weak self] in
             let tabInfo = self?.readActiveTabInfo(for: bundleId)
-            DispatchQueue.main.async {
-                self?.processActiveTabInfo(tabInfo, bundleId: bundleId, block: block, scorer: scorer, manager: manager)
+            Task { [weak self] in
+                guard let self = self else { return }
+                let ctx = await self.resolveScoringContext(block: block, period: period, managerProfile: profile)
+                await MainActor.run {
+                    guard let ctx = ctx else { return }
+                    self.processActiveTabInfo(tabInfo, bundleId: bundleId, block: block, ctx: ctx, scorer: scorer, manager: manager)
+                }
             }
         }
     }
 
     /// Process tab info after AppleScript read completes (runs on main thread).
     private func processActiveTabInfo(_ tabInfo: (title: String, url: String, hostname: String)?,
-                                      bundleId: String, block: ScheduleManager.FocusBlock,
+                                      bundleId: String, block: ScheduleManager.FocusBlock?,
+                                      ctx: ScoringContext,
                                       scorer: RelevanceScorer, manager: ScheduleManager) {
-        // Stale check: browser may no longer be frontmost, or block may have ended
-        // during the 200-600ms AppleScript wait
+        // Stale check: browser may no longer be frontmost, or the session may have
+        // ended during the 200-600ms AppleScript wait.
+        //
+        // S0: enforcement can now be driven by a calendar block (isWork) OR a live
+        // session (focusModeController.isOn). When a block was current at dispatch
+        // time, isWork is true so `stillEnforcing` reduces to the legacy condition and
+        // the block-id equality check below is required — byte-identical to the old
+        // `isWork && currentBlock?.id == block.id` guard. The block-id check is skipped
+        // only when there was no block (on-the-fly session).
+        let stillEnforcing = (focusModeController?.isOn == true) || (scheduleManager?.currentTimeState.isWork == true)
         guard currentAppBundleId == bundleId,
               let currentManager = scheduleManager,
-              currentManager.currentTimeState.isWork,
-              currentManager.currentBlock?.id == block.id else { return }
+              stillEnforcing else { return }
+        if let block = block, currentManager.currentBlock?.id != block.id { return }
 
         guard let info = tabInfo else {
             // Surface this at info level — repeated failures here are almost always missing
@@ -2476,8 +2495,8 @@ class FocusMonitor {
                 if info.hostname == currentTargetKey {
                     // Justified return → 5-min suppression + whitelist in scorer
                     suppressedUntil[currentTargetKey] = Date().addingTimeInterval(Self.suppressionSeconds)
-                    if let title = lastScoredTitle, let block = scheduleManager?.currentBlock {
-                        relevanceScorer?.approvePageTitle(title, for: block.title)
+                    if let title = lastScoredTitle {
+                        relevanceScorer?.approvePageTitle(title, for: ctx.intention)
                     }
                     isCurrentlyIrrelevant = false
                     lastScoredTitle = nil
@@ -2553,7 +2572,7 @@ class FocusMonitor {
                 let reason = (source == .goalAllow) ? "Project allow list" : "Allowed by rule"
                 lastScoreWasIrrelevant = false
                 logAssessment(
-                    title: info.title, appName: browserName, hostname: info.hostname, intention: block.title,
+                    title: info.title, appName: browserName, hostname: info.hostname, intention: ctx.intention,
                     relevant: true, confidence: 100, reason: reason, action: "none"
                 )
                 appDelegate?.postLog("👁️ \(reason): \"\(info.title)\" (\(info.hostname)) — skipping AI")
@@ -2571,7 +2590,7 @@ class FocusMonitor {
                 }
                 lastScoreWasIrrelevant = true
                 logAssessment(
-                    title: info.title, appName: browserName, hostname: info.hostname, intention: block.title,
+                    title: info.title, appName: browserName, hostname: info.hostname, intention: ctx.intention,
                     relevant: false, confidence: 100, reason: reason, action: "blocked", isEvent: true
                 )
                 // Blocklist entries are explicit user rules — hard-block immediately
@@ -2585,7 +2604,7 @@ class FocusMonitor {
                 deepWorkRedirectedSites.insert(info.hostname)
                 if let tabInfo = readActiveTabInfo(for: bundleId),
                    !tabInfo.url.contains("focus-blocked.html") {
-                    blockActiveTab(intention: block.title, pageTitle: info.title,
+                    blockActiveTab(intention: ctx.intention, pageTitle: info.title,
                                    hostname: info.hostname, originalURL: tabInfo.url)
                 }
                 return
@@ -2601,7 +2620,7 @@ class FocusMonitor {
             lastScoreWasIrrelevant = true
             let browserName = Self.browserAppNames[bundleId] ?? "Browser"
             logAssessment(
-                title: info.title, appName: browserName, hostname: info.hostname, intention: block.title,
+                title: info.title, appName: browserName, hostname: info.hostname, intention: ctx.intention,
                 relevant: false, confidence: 100, reason: "Social media site", action: "none"
             )
             appDelegate?.postLog("👁️ Social media bypass: \"\(info.title)\" (\(info.hostname)) — skipping AI, treating as irrelevant")
@@ -2615,7 +2634,7 @@ class FocusMonitor {
             lastScoreWasIrrelevant = false
             let browserName = Self.browserAppNames[bundleId] ?? "Browser"
             logAssessment(
-                title: info.title, appName: browserName, hostname: info.hostname, intention: block.title,
+                title: info.title, appName: browserName, hostname: info.hostname, intention: ctx.intention,
                 relevant: true, confidence: 100, reason: "On your always-allowed list", action: "none"
             )
             appDelegate?.postLog("👁️ Whitelist bypass: \"\(info.title)\" (\(info.hostname)) — skipping AI, treating as relevant")
@@ -2630,22 +2649,16 @@ class FocusMonitor {
 
         // Score asynchronously
         Task {
-            // FIX-11: Resolve per-goal AI flag + intentText so the scorer honors them.
-            var intentText = ""
-            var aiEnabled = true
-            if let intentionId = block.intentionId,
-               let intention = await IntentionStore.shared.intention(id: intentionId) {
-                intentText = intention.intentText ?? ""
-                aiEnabled = intention.aiScoringEnabled
-            }
-
+            // S0: intent already resolved into ctx by resolveScoringContext (block or
+            // live session). When a block is active, ctx.* reproduce the legacy
+            // block.title / block.description / goal intentText+aiScoringEnabled / profile args.
             let result = await scorer.scoreRelevance(
                 pageTitle: info.title,
-                intention: block.title,
-                intentionDescription: block.description,
-                intentText: intentText,
-                aiScoringEnabled: aiEnabled,
-                profile: block.ignoreProfile ? "" : manager.profile,
+                intention: ctx.intention,
+                intentionDescription: ctx.intentionDescription,
+                intentText: ctx.intentText,
+                aiScoringEnabled: ctx.aiScoringEnabled,
+                profile: ctx.profile,
                 dailyPlan: manager.todaySchedule?.dayNotes ?? "",
                 url: info.url,
                 bundleIdentifier: bundleId
@@ -2666,7 +2679,7 @@ class FocusMonitor {
                 if result.relevant {
                     self.lastScoreWasIrrelevant = false
                     self.logAssessment(
-                        title: info.title, appName: browserName, hostname: info.hostname, intention: block.title,
+                        title: info.title, appName: browserName, hostname: info.hostname, intention: ctx.intention,
                         relevant: true, confidence: result.confidence,
                         reason: result.reason, action: "none",
                         path: result.path, ocrExcerpt: result.ocrExcerpt, trace: result.trace
@@ -2678,7 +2691,7 @@ class FocusMonitor {
                     // Low-confidence off-task: don't enforce, don't count toward distraction stats.
                     self.lastScoreWasIrrelevant = false
                     self.logAssessment(
-                        title: info.title, appName: browserName, hostname: info.hostname, intention: block.title,
+                        title: info.title, appName: browserName, hostname: info.hostname, intention: ctx.intention,
                         relevant: false, confidence: result.confidence,
                         reason: result.reason, action: "none", neutral: true,
                         path: .metadataOffTaskLowConf, ocrExcerpt: result.ocrExcerpt, trace: result.trace
@@ -2690,13 +2703,13 @@ class FocusMonitor {
                     if self.isOverrideActive {
                         // During override: skip assessment, still earn work ticks, log as override
                         self.logAssessment(
-                            title: info.title, appName: browserName, hostname: info.hostname, intention: block.title,
+                            title: info.title, appName: browserName, hostname: info.hostname, intention: ctx.intention,
                             relevant: true, confidence: 0, reason: "AI override active", action: "override", neutral: true
                         )
                         self.appDelegate?.postLog("👁️ Tab scored irrelevant but override active: \"\(info.title)\"")
                     } else {
                         self.logAssessment(
-                            title: info.title, appName: browserName, hostname: info.hostname, intention: block.title,
+                            title: info.title, appName: browserName, hostname: info.hostname, intention: ctx.intention,
                             relevant: false, confidence: result.confidence,
                             reason: result.reason, action: "none",
                             path: result.path, ocrExcerpt: result.ocrExcerpt, trace: result.trace
