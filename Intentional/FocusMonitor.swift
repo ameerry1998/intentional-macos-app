@@ -2319,27 +2319,23 @@ class FocusMonitor {
 
         // Score app name asynchronously
         Task {
-            guard let scorer = self.relevanceScorer,
-                  let block = manager.currentBlock else { return }
-
-            // FIX-11: Resolve the active Weekly Goal's intentText + aiScoringEnabled so the
-            // scorer can short-circuit when the user has disabled AI scoring for this goal
-            // and so prompts use the goal's own intent text rather than legacy block.description.
-            var intentText = ""
-            var aiEnabled = true
-            if let intentionId = block.intentionId,
-               let intention = await IntentionStore.shared.intention(id: intentionId) {
-                intentText = intention.intentText ?? ""
-                aiEnabled = intention.aiScoringEnabled
-            }
+            guard let scorer = self.relevanceScorer else { return }
+            // S0: score whenever enforcing — calendar block OR live (manual/on-the-fly)
+            // session. The resolver folds block + session into one ScoringContext;
+            // when a block exists, ctx.* reproduce the legacy block-based args exactly.
+            let isEnforcing = (self.focusModeController?.isOn == true) || manager.currentTimeState.isWork
+            guard isEnforcing,
+                  let ctx = await self.resolveScoringContext(
+                      block: manager.currentBlock, period: self.focusModeController?.currentPeriod,
+                      managerProfile: manager.profile) else { return }
 
             let result = await scorer.scoreRelevance(
                 pageTitle: appName,
-                intention: block.title,
-                intentionDescription: block.description,
-                intentText: intentText,
-                aiScoringEnabled: aiEnabled,
-                profile: block.ignoreProfile ? "" : manager.profile,
+                intention: ctx.intention,
+                intentionDescription: ctx.intentionDescription,
+                intentText: ctx.intentText,
+                aiScoringEnabled: ctx.aiScoringEnabled,
+                profile: ctx.profile,
                 dailyPlan: manager.todaySchedule?.dayNotes ?? "",
                 contentType: .application,
                 bundleIdentifier: bid
@@ -2358,7 +2354,7 @@ class FocusMonitor {
                 let loggedPath: ScoringPath = isLowConfPassthrough ? .metadataOffTaskLowConf : result.path
 
                 self.logAssessment(
-                    title: appName, intention: block.title,
+                    title: appName, intention: ctx.intention,
                     relevant: result.relevant, confidence: result.confidence,
                     reason: result.reason, action: "none", neutral: isLowConfPassthrough,
                     path: loggedPath, ocrExcerpt: result.ocrExcerpt, trace: result.trace
