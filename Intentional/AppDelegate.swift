@@ -663,6 +663,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ruleStore?.startSyncTimer()
         postLog("📐 RuleStore wired and pulling (rules + allowance)")
 
+        // June 2026 Hourly Commitment Loop — slice S3. Load the durable commitment
+        // store SYNCHRONOUSLY here (step 11b, alongside RuleStore) so it's hydrated
+        // before FocusMonitor's monitoring timer + the activity sensor. The future
+        // hourly gate (S4) reads SegmentCommitmentStore.shared.current() on the tick;
+        // loading first means it never sees an empty store on launch / after restart.
+        // S3 is data layer ONLY — nothing reads this store yet.
+        SegmentCommitmentStore.shared.loadFromDisk()
+        SegmentCommitmentStore.shared.cleanupExpired()
+        postLog("🕐 SegmentCommitmentStore loaded (S3 — dormant, no gate reads it yet)")
+
         // TimeTracker → EarnedBrowse wiring: removed in R6 (June 2026). The
         // callback's only consumer was EarnedBrowseManager (verified by grep),
         // and its feeder (recordUsageHeartbeat) has had zero callers since the
