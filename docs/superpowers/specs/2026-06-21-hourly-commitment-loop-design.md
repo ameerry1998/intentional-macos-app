@@ -21,7 +21,7 @@ files:
 
 # Hourly Commitment Loop + Earned Break Time
 
-**Goal:** Replace the once-a-day "plan your whole day to unlock your browser" gate with a recurring, low-scope **hourly commitment**: every 30–60 minutes (when nothing is committed), the page is gated until the user names what the next chunk is for. Focusing on that commitment **earns visible "brain-rot" break time** the user can cash in. Keep the teeth; shrink the commitment horizon; pay the user a visible carrot.
+**Goal:** Offer a second, user-selectable planning mode alongside the existing once-a-day "plan your whole day" gate (kept, per §8 D5) — a recurring, low-scope **hourly commitment**: every 30–60 minutes (when nothing is committed), the page is gated until the user names what the next chunk is for. Focusing on that commitment **earns visible "brain-rot" break time** the user can cash in. Keep the teeth; shrink the commitment horizon; pay the user a visible carrot.
 
 **Why:** The user (also the ICP — ADHD impulse-scroller) avoids the app daily. Verified root cause: the gate demands a plan covering ≥70 % of the waking day (`FocusMonitor.swift:659`, `ScheduleManager.hasSubstantivePlan:1479`) before unlocking browsers — i.e. it charges a *daily planning tax* the user hates, and the only "Snooze" keeps browsers locked (`onTakeRealBreak`, ~`FocusMonitor.swift:3281`). The user does not reject commitment (he hardware-locked himself); he rejects **scope** (a whole day) and **pure restriction with no payoff**. The fix shrinks scope to one hour and pairs the wall with an earned, visible reward.
 
@@ -129,6 +129,7 @@ Freeform commitment text (e.g. "finish the divorce paperwork") would be written 
 - **D2 — Cap earned break ~30 min/day**, diminishing returns on commit count (1st full, 2nd 50 %, 3rd 25 %) — prevents grinding short commits into a free afternoon. Exact number is a product-feel knob.
 - **D3 — Default 60 min, 30 optional** (halves interruptions; still "never more than the next hour").
 - **D4 — Break placement:** secondary "cash in" at the gate **plus** a low-friction pill "take a break" that starts the countdown without re-firing the gate until the next browser attempt.
+- **D5 — Two planning modes via a user preference (2026-06-22):** keep the existing once-a-day **"Plan Ahead"** gate AND add the **"Plan on the Fly"** hourly gate; a Settings preference picks which engages. The daily gate is NOT removed (this reverses the original "replace" framing). Default = Plan on the Fly. The gate slice (S4) reads this preference and engages the corresponding gate; the earn/break economy is shared by both modes.
 
 ## 9. Out of scope (YAGNI)
 
