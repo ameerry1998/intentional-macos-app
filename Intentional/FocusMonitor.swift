@@ -1276,6 +1276,28 @@ class FocusMonitor {
 
     // MARK: - Celebration (pill-centric block end)
 
+    /// Earned-break minutes to DISPLAY on the block-end celebration card.
+    ///
+    /// Prefers any real per-block stat (none today — BlockFocusStats.earnedMinutes
+    /// is always 0 since the earned-browse engine was deleted), then falls back to
+    /// a LOCAL computation mirroring the backend /allowance/earn crediting math so
+    /// the card shows real minutes without racing the async earn POST.
+    ///
+    /// DISPLAY ONLY: reads the synchronous AllowanceBalance hot-path mirror (the
+    /// RuleStore actor can't be read synchronously here) and the last session's
+    /// capped focused minutes stamped by AppDelegate.postAllowanceEarn. Does not
+    /// earn, spend, or persist anything.
+    func earnedMinutesForCelebration(stats: BlockFocusStats) -> Double {
+        if stats.earnedMinutes > 0 { return stats.earnedMinutes }
+        let focused = appDelegate?.lastEndedSessionFocusedMinutes ?? 0
+        guard focused >= 1 else { return 0 }
+        let earnRate = AllowanceBalance.shared.earnRate
+        let availableBefore = AllowanceBalance.shared.availableMinutesAfterPending ?? 0
+        let bankCap = 60  // matches Allowance default + 60-min bank cap (not exposed on AllowanceBalance)
+        return Double(EarnedMinutesDisplay.earnedMinutesForDisplay(
+            focusedMinutes: focused, earnRate: earnRate, availableBefore: availableBefore, bankCap: bankCap))
+    }
+
     /// Show celebration by expanding the existing pill. Called by AppDelegate after capturing prev block stats.
     func showCelebration(
         block: ScheduleManager.FocusBlock,
@@ -1296,6 +1318,8 @@ class FocusMonitor {
             )
         }
 
+        let earnedForDisplay = self.earnedMinutesForCelebration(stats: stats)
+
         let data = CelebrationData(
             blockTitle: block.title,
             blockType: block.blockType,
@@ -1304,7 +1328,7 @@ class FocusMonitor {
             endHour: block.endHour,
             endMinute: block.endMinute,
             focusScore: stats.focusScore,
-            earnedMinutes: stats.earnedMinutes,
+            earnedMinutes: earnedForDisplay,
             totalTicks: stats.totalTicks,
             nextBlock: nextBlock,
             appBreakdown: appBreakdown,

@@ -3213,6 +3213,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// capture. One session keeps one period id across intention swaps.
     var pendingAllowanceEarnPeriod: FocusModeController.Period?
 
+    /// Capped wall-clock minutes of the most-recently-ended focus session,
+    /// stamped synchronously by `postAllowanceEarn` BEFORE the async /earn POST.
+    /// Read by FocusMonitor.earnedMinutesForCelebration so the block-end card can
+    /// show real earned-break minutes without racing the network round-trip.
+    /// DISPLAY ONLY — does not feed the earn/spend math.
+    var lastEndedSessionFocusedMinutes: Int = 0
+
     /// Wall-clock minutes cap for a single earn post — a stale 12h-TTL session
     /// must not credit unbounded allowance.
     private static let allowanceEarnCapMinutes = 480
@@ -3230,6 +3237,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func postAllowanceEarn(for period: FocusModeController.Period) {
         let rawMinutes = Int(Date().timeIntervalSince(period.startedAt) / 60.0)
         let focusedMinutes = min(rawMinutes, Self.allowanceEarnCapMinutes)
+        lastEndedSessionFocusedMinutes = focusedMinutes
         guard focusedMinutes >= 1 else {
             postLog("⏳ Session ended under 1 min — no allowance earn")
             return
