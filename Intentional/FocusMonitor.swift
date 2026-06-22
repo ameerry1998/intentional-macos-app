@@ -1925,6 +1925,51 @@ class FocusMonitor {
         return "\(remainingMinutes) min left"
     }
 
+    // MARK: - Unified scoring context (S0)
+    //
+    // ONE resolver for "what intent are we scoring against right now". It folds
+    // the calendar block (if any) and the live FocusModeController.Period into a
+    // single ScoringContext. When a calendar block exists the resolved fields are
+    // byte-identical to the legacy per-site resolution (block.title / block.description /
+    // goal intentText+aiScoringEnabled / profile-or-blank). When there is NO block but
+    // a live session (manual / on-the-fly), it falls back to the session's Intention so
+    // scoring still runs. `makeScoringContext` is a pure function (covered by the
+    // standalone swiftc mapper test) — the async `resolveScoringContext` only does the
+    // IntentionStore lookups, then hands off to the pure mapper.
+    struct ScoringContext: Equatable {
+        let intention: String; let intentionDescription: String; let intentText: String
+        let aiScoringEnabled: Bool; let profile: String; let ignoreProfile: Bool
+    }
+    struct BlockFields: Equatable { let title: String; let description: String; let ignoreProfile: Bool }
+    struct IntentionFields: Equatable { let name: String; let intentText: String?; let aiScoringEnabled: Bool }
+    static func makeScoringContext(block: BlockFields?, blockIntention: IntentionFields?, periodIntention: IntentionFields?, managerProfile: String) -> ScoringContext? {
+        if let block = block {
+            return ScoringContext(intention: block.title, intentionDescription: block.description,
+                intentText: blockIntention?.intentText ?? "", aiScoringEnabled: blockIntention?.aiScoringEnabled ?? true,
+                profile: block.ignoreProfile ? "" : managerProfile, ignoreProfile: block.ignoreProfile)
+        }
+        if let i = periodIntention {
+            let text = i.intentText ?? ""
+            return ScoringContext(intention: i.name, intentionDescription: text, intentText: text,
+                aiScoringEnabled: i.aiScoringEnabled, profile: managerProfile, ignoreProfile: false)
+        }
+        return nil
+    }
+    func resolveScoringContext(block: ScheduleManager.FocusBlock?, period: FocusModeController.Period?, managerProfile: String) async -> ScoringContext? {
+        var blockFields: BlockFields? = nil, blockIntention: IntentionFields? = nil
+        if let block = block {
+            blockFields = BlockFields(title: block.title, description: block.description, ignoreProfile: block.ignoreProfile)
+            if let iid = block.intentionId, let i = await IntentionStore.shared.intention(id: iid) {
+                blockIntention = IntentionFields(name: i.name, intentText: i.intentText, aiScoringEnabled: i.aiScoringEnabled)
+            }
+        }
+        var periodIntention: IntentionFields? = nil
+        if block == nil, let pid = period?.intentionId, let i = await IntentionStore.shared.intention(id: pid) {
+            periodIntention = IntentionFields(name: i.name, intentText: i.intentText, aiScoringEnabled: i.aiScoringEnabled)
+        }
+        return Self.makeScoringContext(block: blockFields, blockIntention: blockIntention, periodIntention: periodIntention, managerProfile: managerProfile)
+    }
+
     private func evaluateApp(_ app: NSRunningApplication) {
         // On break — skip all monitoring
         if isOnBreak {
