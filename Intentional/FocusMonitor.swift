@@ -2125,17 +2125,26 @@ class FocusMonitor {
         let appVerdict = EnforcementResolver.resolveApp(bundleId: bid, inputs: enforcementInputs())
         switch appVerdict {
         case .allow(let source):
-            let reason = (source == .goalAllow) ? "Project allow list" : "Allowed by rule"
-            debugLog("👁️ EXIT: \(appName) allowed (\(reason))")
-            handleRelevantContent()
-            stopBrowserPolling()
-            logAssessment(
-                title: appName,
-                intention: scheduleManager?.currentBlock?.title ?? "",
-                relevant: true, confidence: 100,
-                reason: reason, action: "none"
-            )
-            startWorkTickTimer(appName: appName)
+            if source == .goalAllow {
+                // Per-goal allow = explicit "this IS my work" — keep auto-focus.
+                debugLog("👁️ EXIT: \(appName) allowed (Project allow list)")
+                handleRelevantContent()
+                stopBrowserPolling()
+                logAssessment(
+                    title: appName,
+                    intention: scheduleManager?.currentBlock?.title ?? "",
+                    relevant: true, confidence: 100,
+                    reason: "Project allow list", action: "none"
+                )
+                startWorkTickTimer(appName: appName)
+                return
+            }
+            // FIX D3: .allowRule = the editable ✅ safety set (terminals/IDEs/etc.).
+            // NEVER block these, but DON'T blindly inflate focus: score them
+            // against the goal and let the scoring path decide relevant vs
+            // honest-not-focused (it never blocks an isAllowed app). Routes
+            // through the generic non-browser scoring path with isAllowed=true.
+            scoreNonBrowserApp(app: app, appName: appName, bid: bid, manager: manager, state: state, isAllowed: true)
             return
         case .block(.goalBlock):
             debugLog("👁️ \(appName) blocked by active project — hard block")
@@ -2260,26 +2269,60 @@ class FocusMonitor {
             return
         }
 
-        // Non-browser app: stop browser polling and score the app name
+        // Non-browser app: score the app name against the goal (no ✅ rule).
+        scoreNonBrowserApp(app: app, appName: appName, bid: bid, manager: manager, state: state, isAllowed: false)
+    }
+
+    /// Score a non-browser app against the current goal. `isAllowed == true`
+    /// means the app is a ✅ safety-set rule (`.allow(.allowRule)`): NEVER
+    /// blocked, but still scored so the focus score stays honest. Behaviors when
+    /// isAllowed:
+    ///   (a) relevant            → handleRelevantContent + work tick (counts).
+    ///   (b) HIGH-conf off-task  → NEVER block; logAssessment(relevant:false)
+    ///                             so it drags the score down honestly.
+    ///   (c) low-conf off-task / conf:0 unreadable → FAIL-OPEN: treat relevant,
+    ///                             work tick. (conf:0 already rewritten relevant
+    ///                             by scoreRelevance(isAllowed:) → D4 fail-open.)
+    /// When there is NO goal (resolveScoringContext == nil), isAllowed apps get
+    /// NEUTRAL ticks (recorded, never-blocked, EXCLUDED from focus score).
+    /// Non-allowed apps (isAllowed == false) keep the legacy behavior: relevant →
+    /// work tick; low-conf off-task → neutral passthrough; high-conf off-task →
+    /// handleIrrelevantContent (enforcement).
+    private func scoreNonBrowserApp(app: NSRunningApplication, appName: String, bid: String,
+                                    manager: ScheduleManager, state: ScheduleManager.TimeState, isAllowed: Bool) {
         stopBrowserPolling()
-        debugLog("👁️ App switched to: \(appName) (\(bid))")
+        debugLog("👁️ App switched to: \(appName) (\(bid))\(isAllowed ? " [✅ allowed]" : "")")
 
         // Background audio detection: mute distracting browser tabs + apps
         if state.isWork && isEnforcementEnabled(.backgroundAudioDetection) {
             muteBackgroundDistractingAudio()
         }
 
-        // Score app name asynchronously
         Task {
             guard let scorer = self.relevanceScorer else { return }
             // S0: score whenever enforcing — calendar block OR live (manual/on-the-fly)
             // session. The resolver folds block + session into one ScoringContext;
             // when a block exists, ctx.* reproduce the legacy block-based args exactly.
             let isEnforcing = (self.focusModeController?.isOn == true) || manager.currentTimeState.isWork
-            guard isEnforcing,
-                  let ctx = await self.resolveScoringContext(
-                      block: manager.currentBlock, period: self.focusModeController?.currentPeriod,
-                      managerProfile: manager.profile) else { return }
+            guard isEnforcing else { return }
+            let ctx = await self.resolveScoringContext(
+                block: manager.currentBlock, period: self.focusModeController?.currentPeriod,
+                managerProfile: manager.profile)
+
+            // No goal (e.g. No-goal + blank-text commit). ✅ apps get neutral
+            // ticks — never blocked, recorded, excluded from focus score.
+            // Non-allowed apps with no goal: nothing to score against, return.
+            guard let ctx = ctx else {
+                if isAllowed {
+                    await MainActor.run {
+                        guard self.currentAppBundleId == bid else { return }
+                        self.debugLog("👁️ \(appName) ✅ allowed, no goal — neutral ticks")
+                        self.handleRelevantContent()
+                        self.startNeutralTickTimer(appName: appName)
+                    }
+                }
+                return
+            }
 
             let result = await scorer.scoreRelevance(
                 pageTitle: appName,
@@ -2290,7 +2333,8 @@ class FocusMonitor {
                 profile: ctx.profile,
                 dailyPlan: manager.todaySchedule?.dayNotes ?? "",
                 contentType: .application,
-                bundleIdentifier: bid
+                bundleIdentifier: bid,
+                isAllowed: isAllowed                       // D4: fail-open conf:0 for ✅ apps
             )
 
             await MainActor.run {
@@ -2301,29 +2345,57 @@ class FocusMonitor {
                 }
 
                 let shouldEnforceOffTask = ConfidenceGate.shouldEnforceOffTask(
-                    relevant: result.relevant, confidence: result.confidence, path: result.path)
-                let isLowConfPassthrough = !result.relevant && !shouldEnforceOffTask
-                let loggedPath: ScoringPath = isLowConfPassthrough ? .metadataOffTaskLowConf : result.path
-
-                self.logAssessment(
-                    title: appName, intention: ctx.intention,
                     relevant: result.relevant, confidence: result.confidence,
-                    reason: result.reason, action: "none", neutral: isLowConfPassthrough,
-                    path: loggedPath, ocrExcerpt: result.ocrExcerpt, trace: result.trace
-                )
+                    path: result.path, isAllowed: isAllowed)   // D5: thread isAllowed
+                let isLowConfPassthrough = !result.relevant && !shouldEnforceOffTask
+
                 if result.relevant {
+                    // (a) relevant — counts as focus, work tick.
+                    self.logAssessment(
+                        title: appName, intention: ctx.intention,
+                        relevant: true, confidence: result.confidence,
+                        reason: result.reason, action: "none",
+                        path: result.path, ocrExcerpt: result.ocrExcerpt, trace: result.trace)
                     self.debugLog("👁️ App is relevant: \(appName)")
                     self.handleRelevantContent()
-                    // Let the work tick timer handle earning (no initial tick to avoid double-counting)
                     if self.scheduleManager?.currentTimeState.isWork == true {
-                        // Start continuous work tick timer so earning + decay continues
                         self.startWorkTickTimer(appName: appName)
                     }
+                } else if isAllowed && shouldEnforceOffTask {
+                    // (b) ✅ app, HIGH-confidence off-task: NEVER block, but log
+                    // honest non-focus so the score drags. No work tick, no
+                    // overlay/nudge, no red shift. handleIrrelevantContent is
+                    // suppressed for ✅ apps.
+                    self.logAssessment(
+                        title: appName, intention: ctx.intention,
+                        relevant: false, confidence: result.confidence,
+                        reason: result.reason, action: "none",
+                        path: result.path, ocrExcerpt: result.ocrExcerpt, trace: result.trace)
+                    self.appDelegate?.postLog("👁️ ✅ allowed app off-task (\(result.confidence)%) — never blocked, logged not-focused: \(appName)")
                 } else if isLowConfPassthrough {
+                    // (c-low-conf) below threshold — neutral passthrough (same as
+                    // the legacy non-allowed low-conf behavior).
+                    self.logAssessment(
+                        title: appName, intention: ctx.intention,
+                        relevant: false, confidence: result.confidence,
+                        reason: result.reason, action: "none", neutral: true,
+                        path: .metadataOffTaskLowConf, ocrExcerpt: result.ocrExcerpt, trace: result.trace)
+                    if isAllowed {
+                        // ✅ low-conf off-task → FAIL-OPEN: treat as relevant, work tick.
+                        self.handleRelevantContent()
+                        if self.scheduleManager?.currentTimeState.isWork == true {
+                            self.startWorkTickTimer(appName: appName)
+                        }
+                    }
                     self.appDelegate?.postLog("👁️ App off-task at \(result.confidence)% confidence — below threshold, letting through: \(appName)")
                 } else {
+                    // Non-allowed, high-conf off-task — legacy enforcement.
+                    self.logAssessment(
+                        title: appName, intention: ctx.intention,
+                        relevant: false, confidence: result.confidence,
+                        reason: result.reason, action: "none",
+                        path: result.path, ocrExcerpt: result.ocrExcerpt, trace: result.trace)
                     self.appDelegate?.postLog("👁️ App is NOT relevant: \(appName) — \(result.reason)")
-                    // Record irrelevant assessment for deep work tracking
                     self.handleIrrelevantContent(targetKey: bid, displayName: appName)
                 }
             }
