@@ -578,7 +578,8 @@ class RelevanceScorer {
         url: String = "",
         pageDescription: String = "",
         contentType: ContentType = .webpage,
-        bundleIdentifier: String = ""
+        bundleIdentifier: String = "",
+        isAllowed: Bool = false                  // FIX D4: ✅ safety-set app → fail OPEN on unreadable/model-error verdicts
     ) async -> Result {
         // Mark the whole pass busy (incl. OCR capture) so telemetry descriptions
         // yield — skip, never queue — while enforcement scoring runs.
@@ -590,8 +591,21 @@ class RelevanceScorer {
         // so the user sees the full step-by-step journey for every verdict.
         let traceLabel = "\"\(pageTitle)\"" + (url.isEmpty ? "" : " " + (URL(string: url)?.host ?? ""))
         func finalize(_ r: Result) -> Result {
-            tracer.record("final", "relevant=\(r.relevant) conf=\(r.confidence) path=\(r.path.rawValue)")
             var out = r
+            // FIX D4: ✅ safety-set apps fail OPEN. A conf:0 "Could not assess"
+            // (model parse/inference error) or any unreadable verdict must NOT
+            // be treated as off-task for an allowed app — terminal/IDE content
+            // the LLM can't parse is exactly the case the safety set exists for.
+            // Placed here because EVERY scoreRelevance return path goes through
+            // finalize (verified 2026-06-23: the parseMLXResponse conf:0 returns
+            // flow back via scoreWithMLX → rawResult → finalize, and the OCR conf:0
+            // flows via verifiedResult → finalize).
+            if isAllowed && !out.relevant && out.confidence == 0 {
+                tracer.record("fail_open_allowed", "isAllowed + conf:0 → relevant=true (fail open)")
+                out.relevant = true
+                out.reason = "Allowed app — could not assess, failing open"
+            }
+            tracer.record("final", "relevant=\(out.relevant) conf=\(out.confidence) path=\(out.path.rawValue)")
             out.trace = tracer.steps
             appDelegate?.postLog(tracer.summary(label: traceLabel))
             return out
