@@ -398,8 +398,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             "planFirstPromptEnabled": false,
             // Morning Planning Gate (2026-06-18): full-screen plan-your-day takeover
             // on first use after wake; browsers stay locked until a substantive day
-            // plan is committed. Default ON (FocusMonitor.morningGateEnabled treats an
-            // unregistered key as true; registering keeps the two in sync).
+            // plan is committed. Default ON. Group A (2026-06-22) layered the 3-state
+            // PlanningMode on top: we intentionally do NOT register a `planningMode`
+            // default here — a registered default would make object(forKey:) non-nil
+            // and skip PlanningMode.current()'s legacy-Bool back-compat mapping, so
+            // existing installs would lose their saved on/off choice. current() owns
+            // the fallback; this legacy key is its back-compat source.
             "forceMorningPlanningEnabled": true,
             "sessionStartPromptEnabled": false,
             // Coach suppression gate (C5 safety rail, 2026-06-12): mute valve +
