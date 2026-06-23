@@ -3428,10 +3428,27 @@ class FocusMonitor {
 
                 let overlay = PlanlessGateOverlayController(appDelegate: self.appDelegate)
                 overlay.commitChips = chips
+                overlay.reprievesLeftToday =
+                    self.appDelegate?.planLaterReprieve.remainingReprievesToday(now: Date()) ?? 0
                 overlay.onCommit = { [weak self] goalId, goalTitle in
                     overlay.dismiss()
                     self?.planlessGateOverlay = nil
                     self?.appDelegate?.startCommittedHour(goalId: goalId, goalTitle: goalTitle)
+                }
+                overlay.onPlanLater = { [weak self] in
+                    // "I'll plan later" — grant a 30-min reprieve (max 3/day). On
+                    // success the reprieve suppresses the wall via
+                    // morningPlanUnsatisfied() → reprieveActive(), so dismiss. On
+                    // cap-hit, keep the wall up and show the "no reprieves" note.
+                    let granted = self?.appDelegate?.planLaterReprieve.grantReprieve(now: Date()) ?? false
+                    if granted {
+                        overlay.dismiss()
+                        self?.planlessGateOverlay = nil
+                        self?.appDelegate?.postLog("⏳ I'll-plan-later reprieve granted (30 min)")
+                    } else {
+                        overlay.showNoReprievesLeft()
+                        self?.appDelegate?.postLog("⏳ I'll-plan-later reprieve denied — daily cap reached")
+                    }
                 }
                 self.planlessGateOverlay = overlay
                 overlay.show()
@@ -3442,6 +3459,8 @@ class FocusMonitor {
 
         // Legacy planAhead path: "Plan my day" → coach chat, "Snooze" → dismiss.
         let overlay = PlanlessGateOverlayController(appDelegate: appDelegate)
+        overlay.reprievesLeftToday =
+            appDelegate?.planLaterReprieve.remainingReprievesToday(now: Date()) ?? 0
         overlay.onPlanMyDay = { [weak self] in
             overlay.dismiss()
             self?.planlessGateOverlay = nil
@@ -3459,6 +3478,17 @@ class FocusMonitor {
             overlay.dismiss()
             self?.planlessGateOverlay = nil
             self?.appDelegate?.postLog("☀️ Morning gate snoozed — browsers stay blocked until planned")
+        }
+        overlay.onPlanLater = { [weak self] in
+            let granted = self?.appDelegate?.planLaterReprieve.grantReprieve(now: Date()) ?? false
+            if granted {
+                overlay.dismiss()
+                self?.planlessGateOverlay = nil
+                self?.appDelegate?.postLog("⏳ I'll-plan-later reprieve granted (30 min)")
+            } else {
+                overlay.showNoReprievesLeft()
+                self?.appDelegate?.postLog("⏳ I'll-plan-later reprieve denied — daily cap reached")
+            }
         }
         planlessGateOverlay = overlay
         overlay.show()
