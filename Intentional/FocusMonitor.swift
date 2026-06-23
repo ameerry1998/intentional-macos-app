@@ -680,11 +680,41 @@ class FocusMonitor {
     }
 
     private func morningPlanUnsatisfied() -> Bool {
-        let blocks = scheduleManager?.todaySchedule?.blocks ?? []
-        let (wake, bed) = wakeBedtimeMinutes()
-        return !ScheduleManager.hasSubstantivePlan(
-            blocks: blocks, wakeMinutes: wake, bedtimeMinutes: bed,
-            threshold: Self.morningPlanCoverageThreshold)
+        switch PlanningMode.current() {
+        case .off:
+            // Gate disabled (also short-circuited by morningGateEnabled()).
+            return false
+        case .planAhead:
+            // Existing once-a-day "substantive plan" coverage check (unchanged).
+            let blocks = scheduleManager?.todaySchedule?.blocks ?? []
+            let (wake, bed) = wakeBedtimeMinutes()
+            return !ScheduleManager.hasSubstantivePlan(
+                blocks: blocks, wakeMinutes: wake, bedtimeMinutes: bed,
+                threshold: Self.morningPlanCoverageThreshold)
+        case .planOnTheFly:
+            // The hourly wall fires whenever the user is out-of-session, has no
+            // current scheduled block, isn't in bedtime, is inside the wake
+            // window, and has no active "I'll plan later" reprieve. Routed through
+            // the pure decision so the logic is shared with the standalone test and
+            // stays consistent with morningGateEngaged()'s outer guards (same live
+            // values supplied here).
+            let withinWakeWindow: Bool
+            if UserDefaults.standard.bool(forKey: "morningGateTestForce") {
+                // QA override bypasses the time window (mirrors morningGateEngaged()).
+                withinWakeWindow = true
+            } else {
+                let now = ScheduleManager.currentMinuteOfDay()
+                let (wake, bed) = wakeBedtimeMinutes()
+                withinWakeWindow = (now >= wake && now < bed)
+            }
+            return PlanlessGateLogic.planOnTheFlyWallShouldFire(
+                mode: .planOnTheFly,
+                isOn: appDelegate?.focusModeController?.isOn ?? false,
+                hasCurrentBlock: scheduleManager?.currentBlock != nil,
+                isBedtime: appDelegate?.focusModeController?.state == .bedtime,
+                withinWakeWindow: withinWakeWindow,
+                reprieveActive: appDelegate?.planLaterReprieve.reprieveActive(now: Date()) ?? false)
+        }
     }
 
     private func morningTodayStr() -> String { FocusModeController.todayLocalDateString() }
