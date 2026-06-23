@@ -36,8 +36,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Hourly Commitment Loop (Group A, 2026-06-22). The shared "I'll plan later"
     /// reprieve store — a 30-min, max-3/day escape valve from the Plan-on-the-Fly
-    /// wall. Production uses the default `dayString` (FocusModeController's local-day
-    /// string). Read by FocusMonitor.morningPlanUnsatisfied() (suppress the wall
+    /// wall. Production uses the default `dayString` (`PlanLaterReprieve.localDayString`,
+    /// self-contained — mirrors ActivitySegmenter, no cross-file dep). Read by
+    /// FocusMonitor.morningPlanUnsatisfied() (suppress the wall
     /// while active) and showPlanlessGate() (grant / count remaining); see Phases 2/4.
     let planLaterReprieve = PlanLaterReprieve()
 

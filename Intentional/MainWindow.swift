@@ -649,12 +649,12 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
             // 3-state planning pref (Group A). Loosening directions (toward Off, or
             // planOnTheFly → planAhead) are partner-gated under Strict Mode — same
             // window as block-rule loosening (forceMorningPlanningLockEngaged()).
-            // The JS strict gate already intercepts, but we re-check here so a
-            // crafted bridge message can't bypass it. Tightening is always free.
+            // This Swift re-check is the authoritative gate now; once the dashboard
+            // JS strict gate lands (later phase) this still backstops a crafted
+            // bridge message that skips it. Tightening is always free.
             if let raw = body["mode"] as? String, let next = PlanningMode(rawValue: raw) {
                 let current = PlanningMode.current()
-                let rank: [PlanningMode: Int] = [.off: 0, .planAhead: 1, .planOnTheFly: 2]
-                let isLoosening = (rank[next] ?? 0) < (rank[current] ?? 0)
+                let isLoosening = PlanningMode.isLoosening(from: current, to: next)
                 if isLoosening && forceMorningPlanningLockEngaged() {
                     appDelegate?.postLog("🔒 SAVE_PLANNING_MODE(\(raw)) refused — strict, no unlock window")
                     callJS("typeof showToast === 'function' && showToast('Strict Mode — loosening planning needs a partner code', 'error')")

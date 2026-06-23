@@ -24,6 +24,24 @@ enum PlanningMode: String, Codable {
     private static let key = "planningMode"
     private static let legacyBoolKey = "forceMorningPlanningEnabled"
 
+    /// Strictness ordering. Higher rank = stricter; `.off` is the loosest
+    /// (the gate is disabled). This is the single source of truth for how the
+    /// three modes are ordered — keep any UI / JS gate in sync with it rather
+    /// than re-encoding the ordering.
+    var strictnessRank: Int {
+        switch self {
+        case .off: return 0
+        case .planAhead: return 1
+        case .planOnTheFly: return 2
+        }
+    }
+
+    /// Loosening = moving toward `.off` (a lower strictness rank). Used to decide
+    /// whether a mode change is partner-gated under Strict Mode.
+    static func isLoosening(from current: PlanningMode, to next: PlanningMode) -> Bool {
+        next.strictnessRank < current.strictnessRank
+    }
+
     /// Production accessor.
     static func current() -> PlanningMode { current(defaults: .standard) }
 

@@ -75,7 +75,7 @@ struct StrictBlockStartPolicy: BlockStartPolicy {
 /// active at the computer. The session *is* the commitment, so starting one is
 /// always a deliberate act. This policy unconditionally prompts; the call site
 /// shows the ask-to-start affordance instead of engaging enforcement.
-struct StrictPromptBlockStartPolicy: BlockStartPolicy {
+struct AlwaysPromptBlockStartPolicy: BlockStartPolicy {
     func decide(_ context: BlockStartContext) -> BlockStartDecision {
         return .prompt
     }
@@ -91,7 +91,7 @@ func activeBlockStartPolicy(for context: BlockStartContext) -> BlockStartPolicy 
     // always opt-in. Otherwise fall back to the gentle policy (auto-start when the
     // user is already active, prompt when they've walked away).
     if PlanningMode.current() == .planOnTheFly {
-        return StrictPromptBlockStartPolicy()
+        return AlwaysPromptBlockStartPolicy()
     }
     return GentleBlockStartPolicy()
 }
