@@ -77,6 +77,47 @@ struct ConfidenceGateTests {
             assertEqual(ConfidenceGate.lowConfThreshold, 50)
         }
 
+        // ── FIX D5: isAllowed parameter ──────────────────────────────────────
+        // The gate threshold is identical for allowed and non-allowed targets —
+        // it only answers "confidently off-task?". The BLOCK suppression for ✅
+        // apps lives in FocusMonitor.scoreNonBrowserApp, not here. These cases
+        // pin that the param is plumbed and the default is behavior-preserving.
+
+        test("relevant=true never enforces — isAllowed both ways") {
+            assertEqual(
+                ConfidenceGate.shouldEnforceOffTask(relevant: true, confidence: 99, path: .metadataRelevant, isAllowed: false),
+                false)
+            assertEqual(
+                ConfidenceGate.shouldEnforceOffTask(relevant: true, confidence: 99, path: .metadataRelevant, isAllowed: true),
+                false)
+        }
+
+        test("allowed high-conf off-task → true (consumer logs not-focused, never blocks)") {
+            assertEqual(
+                ConfidenceGate.shouldEnforceOffTask(relevant: false, confidence: 80, path: .metadataOffTaskLowConf, isAllowed: true),
+                true,
+                "✅ app confidently off-task → gate true so D3 logs the honest not-focused entry")
+        }
+
+        test("allowed low-conf off-task → false (D3 fails open to relevant)") {
+            assertEqual(
+                ConfidenceGate.shouldEnforceOffTask(relevant: false, confidence: 40, path: .metadataOffTaskLowConf, isAllowed: true),
+                false,
+                "below threshold → not confidently off-task → D3 fails open / passthrough")
+        }
+
+        test("isAllowed default matches isAllowed:false (behavior-preserving)") {
+            assertEqual(
+                ConfidenceGate.shouldEnforceOffTask(relevant: false, confidence: 80, path: .metadataOffTaskLowConf),
+                ConfidenceGate.shouldEnforceOffTask(relevant: false, confidence: 80, path: .metadataOffTaskLowConf, isAllowed: false))
+        }
+
+        test("OCR-verified off-task bypasses threshold for allowed apps too") {
+            assertEqual(
+                ConfidenceGate.shouldEnforceOffTask(relevant: false, confidence: 5, path: .ocrVerifiedOffTask, isAllowed: true),
+                true)
+        }
+
         print("\n  \(passed) passed, \(failed) failed\n")
         if failed > 0 { exit(1) }
     }

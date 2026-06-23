@@ -21,7 +21,15 @@ enum ConfidenceGate {
     ///
     /// - Returns: `true` if the verdict should be enforced (block/red shift/overlay),
     ///            `false` if it should be logged and let through (no enforcement).
-    static func shouldEnforceOffTask(relevant: Bool, confidence: Int, path: ScoringPath) -> Bool {
+    /// - Parameter isAllowed: `true` when the target is a ✅ safety-set rule
+    ///   (`.allow(.allowRule)`). The threshold is identical for allowed and
+    ///   non-allowed targets — this gate only answers "is this confidently
+    ///   off-task?". The BLOCK suppression for ✅ apps lives in the CONSUMER
+    ///   (`FocusMonitor.scoreNonBrowserApp` never blocks an allowed app; it only
+    ///   uses a `true` verdict to log the high-conf off-task entry as not-focused
+    ///   so the focus score stays honest). The param is plumbed for honesty +
+    ///   future per-set tuning; the default keeps every existing caller identical.
+    static func shouldEnforceOffTask(relevant: Bool, confidence: Int, path: ScoringPath, isAllowed: Bool = false) -> Bool {
         guard !relevant else { return false }
         if path == .ocrVerifiedOffTask { return true }
         return confidence >= lowConfThreshold
