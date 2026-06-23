@@ -2025,6 +2025,18 @@ class FocusMonitor {
         if block == nil, let pid = period?.intentionId, let i = await IntentionStore.shared.intention(id: pid) {
             periodIntention = IntentionFields(name: i.name, intentText: i.intentText, aiScoringEnabled: i.aiScoringEnabled)
         }
+        // FIX C — freeform objective fallback: a "No goal" commit can carry a
+        // typed objective (period.intention) with NO intentionId. There's no
+        // IntentionStore row to look up, so synthesize the scoring fields from
+        // the typed text directly. Defensive: the enforcement path normally
+        // injects a synthetic block carrying this text, but the live block==nil
+        // path must still score against the objective.
+        if block == nil, periodIntention == nil {
+            let text = (period?.intention ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty {
+                periodIntention = IntentionFields(name: text, intentText: text, aiScoringEnabled: true)
+            }
+        }
         return Self.makeScoringContext(block: blockFields, blockIntention: blockIntention, periodIntention: periodIntention, managerProfile: managerProfile)
     }
 
