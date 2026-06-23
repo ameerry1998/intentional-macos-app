@@ -306,12 +306,14 @@ struct PlanlessGateView: View {
                 .padding(.bottom, 22)
 
             Button(action: {
-                // index 0 == "No goal" pseudo-chip → nil/nil.
+                // index 0 == "No goal" pseudo-chip → no goal id; the freeform
+                // objective (if any) becomes the session intention.
                 if let idx = viewModel.selectedChipIndex {
                     let chip = viewModel.commitChips[idx]
                     viewModel.onCommit?(chip.id, chip.title)
                 } else {
-                    viewModel.onCommit?(nil, nil)
+                    let t = typedObjective.trimmingCharacters(in: .whitespacesAndNewlines)
+                    viewModel.onCommit?(nil, t.isEmpty ? nil : t)
                 }
             }) {
                 Text(startLabel)
