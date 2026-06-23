@@ -1400,6 +1400,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             })
         }
 
+        // FIX D (June 2026): seed the developer-tool safety set as ✅ rules so
+        // terminals / IDEs / password managers stay never-blocked once the
+        // hardcoded FocusMonitor.alwaysAllowedBundleIds floor is deleted. Runs
+        // unconditionally on FIRST launch (receipt-gated inside run()) so fresh
+        // accounts get the safety set too. Idempotent + 409-duplicate-safe.
+        Task { @MainActor [weak self] in
+            guard let self = self, let ruleStore = self.ruleStore else { return }
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            let dir = support.appendingPathComponent("Intentional", isDirectory: true)
+            let safetyMig = SafetySetMigration(settingsDir: dir, ruleStore: ruleStore)
+            await safetyMig.run(log: { msg in
+                Task { @MainActor in self.postLog(msg) }
+            })
+        }
+
         // Initial sync: if a block is already active when the app starts, activate
         // Focus Mode immediately. (Catches app-started-during-block.) FocusModeController
         // fanout will then trigger downstream re-eval.
