@@ -664,10 +664,12 @@ class FocusMonitor {
     private var morningGateShownDate: String?
 
     private func morningGateEnabled() -> Bool {
-        // Default true; the toggle setting is registered in a later task. Until then
-        // UserDefaults returns false unless registered — so default to true here.
-        if UserDefaults.standard.object(forKey: "forceMorningPlanningEnabled") == nil { return true }
-        return UserDefaults.standard.bool(forKey: "forceMorningPlanningEnabled")
+        // 3-state planning pref (Group A, 2026-06-22). The gate is engaged for
+        // planAhead (legacy 0.70 day-coverage check) and planOnTheFly
+        // (commit-by-the-hour); only .off disables it. PlanningMode.current()
+        // maps the legacy `forceMorningPlanningEnabled` Bool for installs that
+        // never picked an explicit mode, so existing users keep their setting.
+        return PlanningMode.current() != .off
     }
 
     private func wakeBedtimeMinutes() -> (wake: Int, bedtime: Int) {
