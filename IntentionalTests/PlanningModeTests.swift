@@ -82,7 +82,7 @@ struct PlanningModeTests {
 
         test("grantReprieve activates a 30-min window and decrements remaining") {
             let d = freshDefaults("g")
-            var day = "2026-06-22"
+            let day = "2026-06-22"
             let r = PlanLaterReprieve(defaults: d, dayString: { day })
             assertEqual(r.remainingReprievesToday(), 3)
             assertFalse(r.reprieveActive())
@@ -91,7 +91,6 @@ struct PlanningModeTests {
             assertTrue(r.reprieveActive(now: now.addingTimeInterval(60)))           // 1 min in: active
             assertFalse(r.reprieveActive(now: now.addingTimeInterval(31 * 60)))     // 31 min in: expired
             assertEqual(r.remainingReprievesToday(now: now), 2)
-            _ = day // silence unused-write if compiler complains
         }
 
         test("daily cap of 3 — fourth grant on same day is refused") {

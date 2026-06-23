@@ -64,10 +64,21 @@ struct PlanLaterReprieve {
     private let defaults: UserDefaults
     private let dayString: () -> String
 
+    /// Default day formatter: local timezone, POSIX locale, `yyyy-MM-dd`
+    /// (mirrors `ActivitySegmenter.localDayString` so the default has no
+    /// cross-file dependency and the standalone test recipe compiles as-is).
+    static func localDayString(_ date: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        return f.string(from: date)
+    }
+
     /// `dayString` defaults to the app-wide local-day string; the test harness
     /// injects a deterministic closure (mirrors `ActivitySegmenter(dayString:)`).
     init(defaults: UserDefaults = .standard,
-         dayString: @escaping () -> String = { FocusModeController.todayLocalDateString() }) {
+         dayString: @escaping () -> String = { PlanLaterReprieve.localDayString() }) {
         self.defaults = defaults
         self.dayString = dayString
     }
