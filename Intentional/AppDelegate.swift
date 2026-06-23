@@ -1080,6 +1080,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                scheduleManager?.currentBlock == nil {
                 injectSyntheticBlockForCurrentPeriod()
             }
+            // Restart survival for a committed hour (MVP Hourly Commitment Loop,
+            // D12 "sticky: survives relaunch"): a committed session has a concrete
+            // `scheduledEndAt` and NO floor, so the floored branch above skips it.
+            // Without this it would have no synthetic block, no pill, and no
+            // warning/expiry timers — orphaned until manual end or the 12h backend
+            // TTL. Re-inject the synthetic block (enforcement plumbing) AND re-arm
+            // the warning/expiry timers against scheduledEndAt. armSessionExpiryTimers
+            // ends the session immediately when endAt has already passed, so a
+            // restart AFTER the end cleanly ends + fires the wall. Gated on `.manual`
+            // + scheduledEndAt to mirror the live committed-hour path exactly.
+            if let period = focusModeController?.currentPeriod,
+               period.source == .manual,
+               let scheduledEndAt = period.scheduledEndAt {
+                if scheduleManager?.currentBlock == nil {
+                    injectSyntheticBlockForCurrentPeriod()
+                }
+                armSessionExpiryTimers(periodId: period.id, endAt: scheduledEndAt)
+            }
             focusMonitor?.onBlockChanged()
         }
 
