@@ -11,6 +11,7 @@ its data flow, failure modes, and decision history.
 | Feature | Status | Doc |
 |---------|--------|-----|
 | Focus Sessions | shipping | [focus-sessions.md](focus-sessions.md) |
+| Hourly Commitment Loop | wip | [hourly-commitment-loop.md](hourly-commitment-loop.md) |
 | Schedule Manager | shipping | coming soon |
 | Focus Monitor | shipping | coming soon |
 | Earned Browse | shipping | coming soon |
