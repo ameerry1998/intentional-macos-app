@@ -1137,6 +1137,32 @@ class FocusMonitor {
             pushFocusStatsToTimer()
             return
         }
+        // Committed hour (MVP Hourly Commitment Loop): a `.manual` session with a
+        // concrete `scheduledEndAt` and NO floor. Drive the pill through the HARD
+        // count-DOWN path (same as real scheduled blocks + the Keep-going +30
+        // affordance) so the user sees time remaining and the last-60s
+        // `isApproachingEnd` flag fires — which is what reveals "Keep going +30".
+        // Gated strictly on `.manual` + `scheduledEndAt != nil` so:
+        //   • open-ended manual sessions (dashboard toggle, cross-device, puck —
+        //     none set scheduledEndAt) still count UP via the synthetic-block
+        //     branch below; and
+        //   • real `.schedule` sessions stay on their existing currentBlock
+        //     count-down path (unchanged) — they reach here with a real schedule
+        //     block, not the injected synthetic one.
+        // The synthetic block exists only as enforcement plumbing; its 23:59-style
+        // end must never reach the pill.
+        if let period = focusModeController?.currentPeriod,
+           focusModeController?.state == .focus,
+           period.source == .manual,
+           let scheduledEndAt = period.scheduledEndAt {
+            deepWorkTimerController?.show(
+                intention: period.label ?? period.intention ?? "Focus",
+                endsAt: scheduledEndAt
+            )
+            deepWorkTimerController?.update(isDistracted: false)
+            pushFocusStatsToTimer()
+            return
+        }
         if let block = scheduleManager?.currentBlock {
             // The injected synthetic block ends 23:59 — its countdown must
             // NEVER reach the pill (that's the "327:09" legacy display).
