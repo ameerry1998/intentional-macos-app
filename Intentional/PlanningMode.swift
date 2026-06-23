@@ -1,0 +1,107 @@
+// Intentional/PlanningMode.swift
+//
+// Hourly-Commitment-Loop (Group A, 2026-06-22). Replaces the binary
+// "Force morning planning" toggle with a 3-state preference:
+//
+//   • off          — no morning gate at all
+//   • planAhead    — the legacy day-coverage gate (≥70% of waking hours planned)
+//   • planOnTheFly  — commit-by-the-hour: the wall fires whenever you're out of
+//                    session and not currently reprieved (gate reshape lands in a
+//                    later group; this file only owns the preference + reprieve).
+//
+// Back-compat: existing installs only have the legacy Bool
+// `forceMorningPlanningEnabled`. `current()` maps it the first time, until the
+// user picks an explicit mode (which writes `planningMode`). We deliberately do
+// NOT register a UserDefaults default for `planningMode` — a registered default
+// would make `object(forKey:)` non-nil and skip the legacy mapping below.
+import Foundation
+
+enum PlanningMode: String, Codable {
+    case off
+    case planAhead
+    case planOnTheFly
+
+    private static let key = "planningMode"
+    private static let legacyBoolKey = "forceMorningPlanningEnabled"
+
+    /// Production accessor.
+    static func current() -> PlanningMode { current(defaults: .standard) }
+
+    /// Injectable for the standalone test harness.
+    static func current(defaults: UserDefaults) -> PlanningMode {
+        if let raw = defaults.string(forKey: key), let mode = PlanningMode(rawValue: raw) {
+            return mode
+        }
+        // No explicit planningMode yet → map the legacy Bool.
+        // Absent OR true  → planOnTheFly (the default posture).
+        // Explicit false  → off.
+        if defaults.object(forKey: legacyBoolKey) == nil { return .planOnTheFly }
+        return defaults.bool(forKey: legacyBoolKey) ? .planOnTheFly : .off
+    }
+
+    static func set(_ mode: PlanningMode) { set(mode, defaults: .standard) }
+
+    static func set(_ mode: PlanningMode, defaults: UserDefaults) {
+        defaults.set(mode.rawValue, forKey: key)
+    }
+}
+
+/// "I'll plan later" reprieve — a short, capped escape valve from the planless
+/// wall. 30-minute window, max 3 grants per local day. Persisted in UserDefaults
+/// keyed by the local day so a fresh day resets the count.
+///
+/// The gate reshape that *reads* `reprieveActive` lands in a later group; this
+/// type is built now so that group can consume it without re-deriving the
+/// per-day bookkeeping.
+struct PlanLaterReprieve {
+    static let reprieveDurationMinutes = 30
+    static let reprieveDailyCap = 3
+
+    private static let untilKey = "planLaterReprieveUntilEpoch"   // Double (epoch seconds)
+    private static let dayKey   = "planLaterReprieveDay"          // String (yyyy-MM-dd)
+    private static let countKey = "planLaterReprieveCount"        // Int
+
+    private let defaults: UserDefaults
+    private let dayString: () -> String
+
+    /// `dayString` defaults to the app-wide local-day string; the test harness
+    /// injects a deterministic closure (mirrors `ActivitySegmenter(dayString:)`).
+    init(defaults: UserDefaults = .standard,
+         dayString: @escaping () -> String = { FocusModeController.todayLocalDateString() }) {
+        self.defaults = defaults
+        self.dayString = dayString
+    }
+
+    /// True while an unexpired reprieve window is open.
+    func reprieveActive(now: Date = Date()) -> Bool {
+        let until = defaults.double(forKey: Self.untilKey)   // 0.0 when never set
+        return until > now.timeIntervalSince1970
+    }
+
+    /// How many grants remain today (resets implicitly on a new local day).
+    func remainingReprievesToday(now: Date = Date()) -> Int {
+        let used = countForToday()
+        return max(0, Self.reprieveDailyCap - used)
+    }
+
+    /// Opens a 30-min reprieve. Returns false (and changes nothing) if today's
+    /// cap is already reached. On a new local day the count resets to 0 first.
+    @discardableResult
+    func grantReprieve(now: Date = Date()) -> Bool {
+        let used = countForToday()
+        guard used < Self.reprieveDailyCap else { return false }
+        defaults.set(dayString(), forKey: Self.dayKey)
+        defaults.set(used + 1, forKey: Self.countKey)
+        let until = now.addingTimeInterval(TimeInterval(Self.reprieveDurationMinutes * 60))
+        defaults.set(until.timeIntervalSince1970, forKey: Self.untilKey)
+        return true
+    }
+
+    /// The reprieve count scoped to the *current* local day. If the stored day
+    /// string is from a previous day (or absent), today's count is 0.
+    private func countForToday() -> Int {
+        let storedDay = defaults.string(forKey: Self.dayKey)
+        guard storedDay == dayString() else { return 0 }
+        return defaults.integer(forKey: Self.countKey)
+    }
+}
