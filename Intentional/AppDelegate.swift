@@ -64,6 +64,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// 12h if the backend cron is late or never fires. Keyed by block id so a
     /// new scheduled block supersedes the prior one's pending end.
     private var scheduledBlockEndTimers: [String: Timer] = [:]
+    /// Committed-session expiry (Group D), keyed by the live FocusModeController
+    /// period id. `committedSessionWarningTimers` fires at endAt-60s to attach the
+    /// pill "Keep going +30" affordance; `committedSessionExpiryTimers` fires at
+    /// endAt to end the session + re-fire the wall. Both one-shot; both re-armed
+    /// (old ones invalidated first) when the user extends via "+30".
+    private var committedSessionWarningTimers: [UUID: Timer] = [:]
+    private var committedSessionExpiryTimers: [UUID: Timer] = [:]
     /// Seconds of input-inactivity below which we treat the user as "active at
     /// the computer right now" for the gentle auto-start decision.
     private static let blockStartActiveThresholdSeconds: TimeInterval = 60
@@ -976,6 +983,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 // scheduled-block-end timers so a stale one can't fire later.
                 self.scheduledBlockEndTimers.values.forEach { $0.invalidate() }
                 self.scheduledBlockEndTimers.removeAll()
+                self.committedSessionWarningTimers.values.forEach { $0.invalidate() }
+                self.committedSessionWarningTimers.removeAll()
+                self.committedSessionExpiryTimers.values.forEach { $0.invalidate() }
+                self.committedSessionExpiryTimers.removeAll()
                 // Session over — drop per-goal enforcement so free time isn't
                 // policed by the last goal's lists.
                 self.focusMonitor?.projectEnforcement = nil
@@ -2725,6 +2736,121 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         timer.tolerance = 5
         RunLoop.main.add(timer, forMode: .common)
         scheduledBlockEndTimers[block.id] = timer
+    }
+
+    /// Committed-session expiry (Group D): arm a 1-minute warning + a hard expiry
+    /// for a committed FOCUS session (the session IS the commitment — Group C
+    /// started it via FocusModeController.activate(... scheduledEndAt:)). Both
+    /// timers are keyed by the live period id and re-check that the same period is
+    /// still live + still `.focus` before acting, mirroring armScheduledBlockEndTimer.
+    /// Re-arming first invalidates any prior timers for this id (the "+30" path
+    /// keeps the same period id, so the stale expiry would otherwise fire at the
+    /// OLD end and end the session early).
+    @MainActor
+    private func armSessionExpiryTimers(periodId: UUID, endAt: Date) {
+        // Invalidate any prior timers for this period (re-arm on extend).
+        committedSessionWarningTimers[periodId]?.invalidate()
+        committedSessionWarningTimers[periodId] = nil
+        committedSessionExpiryTimers[periodId]?.invalidate()
+        committedSessionExpiryTimers[periodId] = nil
+
+        let expiryInterval = endAt.timeIntervalSinceNow
+        guard expiryInterval > 0 else {
+            // End already passed — end the committed session now.
+            postLog("⏱️ Committed session end already passed — ending now")
+            endCommittedSession(periodId: periodId)
+            return
+        }
+
+        // ── Warning timer at endAt - 60s ──
+        let warnInterval = max(0, expiryInterval - 60)
+        let warnTimer = Timer.scheduledTimer(withTimeInterval: warnInterval, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.committedSessionWarningTimers[periodId] = nil
+                guard self.focusModeController?.state == .focus,
+                      self.focusModeController?.currentPeriod?.id == periodId else {
+                    self.postLog("⏱️ Warning timer fired but committed session \(periodId) no longer live — ignoring")
+                    return
+                }
+                // Attach the pill "Keep going +30" affordance; the tick flips
+                // isApproachingEnd true within the last 60s, which reveals the button.
+                self.focusMonitor?.deepWorkTimerController?.setTimerExtend(
+                    TimerExtendData(onKeepGoing: { [weak self] in
+                        self?.startKeepGoingExtension()
+                    })
+                )
+                self.postLog("⏱️ Committed session \(periodId) — 1-min warning, Keep going +30 offered")
+            }
+        }
+        warnTimer.tolerance = 5
+        RunLoop.main.add(warnTimer, forMode: .common)
+        committedSessionWarningTimers[periodId] = warnTimer
+
+        // ── Expiry timer at endAt ──
+        let expiryTimer = Timer.scheduledTimer(withTimeInterval: expiryInterval, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.committedSessionExpiryTimers[periodId] = nil
+                guard self.focusModeController?.state == .focus,
+                      self.focusModeController?.currentPeriod?.id == periodId else {
+                    self.postLog("⏱️ Expiry timer fired but committed session \(periodId) no longer live — ignoring")
+                    return
+                }
+                self.endCommittedSession(periodId: periodId)
+            }
+        }
+        expiryTimer.tolerance = 5
+        RunLoop.main.add(expiryTimer, forMode: .common)
+        committedSessionExpiryTimers[periodId] = expiryTimer
+    }
+
+    /// Committed-session expiry (Group D, D12): end a committed session AT its
+    /// scheduledEndAt. Guarded — only acts if `periodId` is still the live `.focus`
+    /// period. Deactivates with source `.manual` (the deactivate guard at
+    /// FocusModeController only refuses `.schedule`-sourced deactivations, so a
+    /// `.manual` end is always honored), then re-fires the wall immediately so it
+    /// lands AT expiry instead of up to 60s later via the planless poll.
+    @MainActor
+    private func endCommittedSession(periodId: UUID) {
+        guard focusModeController?.state == .focus,
+              focusModeController?.currentPeriod?.id == periodId else {
+            postLog("⏱️ endCommittedSession: \(periodId) no longer the live focus period — ignoring")
+            return
+        }
+        // Clear any still-pending timers for this period (defensive).
+        committedSessionWarningTimers[periodId]?.invalidate()
+        committedSessionWarningTimers[periodId] = nil
+        committedSessionExpiryTimers[periodId]?.invalidate()
+        committedSessionExpiryTimers[periodId] = nil
+        // Drop the pill's "+30" affordance before the session ends.
+        focusMonitor?.deepWorkTimerController?.setTimerExtend(nil)
+
+        postLog("⏱️ Committed session \(periodId) reached its end — deactivating + firing wall")
+        focusModeController?.deactivate(source: .manual)
+        // D12: land the wall AT expiry, not up to 60s later via the poll.
+        focusMonitor?.fireHourlyWallNow()
+    }
+
+    /// Committed-session expiry (Group D): "Keep going +30" handler. Extends the
+    /// live period by 30 min (preserving its id), re-arms the warning/expiry
+    /// timers against the new end, and slides the pill countdown forward.
+    @MainActor
+    private func startKeepGoingExtension() {
+        guard let period = focusModeController?.currentPeriod,
+              let currentEnd = period.scheduledEndAt else {
+            postLog("⏱️ Keep going +30: no committed session with an end to extend — ignoring")
+            return
+        }
+        let newEnd = currentEnd.addingTimeInterval(30 * 60)
+        guard let extended = focusModeController?.extendCurrentPeriod(toEnd: newEnd) else {
+            postLog("⏱️ Keep going +30: extendCurrentPeriod returned nil — ignoring")
+            return
+        }
+        armSessionExpiryTimers(periodId: extended.id, endAt: newEnd)
+        let title = extended.intention ?? "Focus"
+        focusMonitor?.deepWorkTimerController?.updateEndsAt(intention: title, endsAt: newEnd)
+        postLog("⏱️ Committed session \(extended.id) extended +30 → \(newEnd)")
     }
 
     /// Entry point from ScheduleManager.onBlockChanged → `.focus`. Consults
