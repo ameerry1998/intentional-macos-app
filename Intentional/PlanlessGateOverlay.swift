@@ -138,6 +138,8 @@ class PlanlessGateViewModel: ObservableObject {
 struct PlanlessGateView: View {
     @ObservedObject var viewModel: PlanlessGateViewModel
 
+    @State private var typedObjective: String = ""
+
     private let cardBg = Color(red: 0.06, green: 0.06, blue: 0.08)
     private let textPrimary = Color(white: 0.95)
     private let textSecondary = Color(white: 0.55)
@@ -282,7 +284,26 @@ struct PlanlessGateView: View {
                 selectedIndex: chipSelectionBinding,
                 accent: accentStart
             )
-            .padding(.bottom, 26)
+            .padding(.bottom, 18)
+
+            // Freeform objective: when no goal chip is selected, the user can
+            // type what they're working on. The text becomes the session's
+            // intention (period.intention) so AI scoring runs against it and
+            // the no-intention default-blocklist skip (FIX A) does NOT apply.
+            TextField("What are you working on?", text: $typedObjective)
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .foregroundColor(textPrimary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(Color.white.opacity(0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(textSecondary.opacity(0.25), lineWidth: 1)
+                )
+                .cornerRadius(10)
+                .frame(maxWidth: 320)
+                .padding(.bottom, 22)
 
             Button(action: {
                 // index 0 == "No goal" pseudo-chip → nil/nil.
