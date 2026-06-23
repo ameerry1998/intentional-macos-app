@@ -645,6 +645,26 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                 appDelegate?.postLog("☀️ SAVE_FORCE_MORNING_PLANNING: enabled=\(enabled)")
             }
 
+        case "SAVE_PLANNING_MODE":
+            // 3-state planning pref (Group A). Loosening directions (toward Off, or
+            // planOnTheFly → planAhead) are partner-gated under Strict Mode — same
+            // window as block-rule loosening (forceMorningPlanningLockEngaged()).
+            // The JS strict gate already intercepts, but we re-check here so a
+            // crafted bridge message can't bypass it. Tightening is always free.
+            if let raw = body["mode"] as? String, let next = PlanningMode(rawValue: raw) {
+                let current = PlanningMode.current()
+                let rank: [PlanningMode: Int] = [.off: 0, .planAhead: 1, .planOnTheFly: 2]
+                let isLoosening = (rank[next] ?? 0) < (rank[current] ?? 0)
+                if isLoosening && forceMorningPlanningLockEngaged() {
+                    appDelegate?.postLog("🔒 SAVE_PLANNING_MODE(\(raw)) refused — strict, no unlock window")
+                    callJS("typeof showToast === 'function' && showToast('Strict Mode — loosening planning needs a partner code', 'error')")
+                    callJS("if (typeof hydratePlanningMode === 'function') hydratePlanningMode('\(current.rawValue)');")
+                    return
+                }
+                PlanningMode.set(next)
+                appDelegate?.postLog("🗓️ SAVE_PLANNING_MODE: mode=\(raw)")
+            }
+
         // LEGACY (R6, 2026-06-11): the Always Allowed Settings page is gone —
         // ✅ rules on the Rules page own this concept now (migrated by
         // RulesMigration). No-op aliases for one release cycle; the SAVE
@@ -1196,6 +1216,7 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         result["strictModeEnabled"] = UserDefaults.standard.bool(forKey: "strictModeEnabled")
         result["planFirstPromptEnabled"] = UserDefaults.standard.bool(forKey: "planFirstPromptEnabled")
         result["forceMorningPlanningEnabled"] = UserDefaults.standard.bool(forKey: "forceMorningPlanningEnabled")
+        result["planningMode"] = PlanningMode.current().rawValue
         // Calm-Down D2: global strictness dial. ScheduleManager reconciles this
         // on launch; "gentle" is the fresh-install default.
         result["strictnessLevel"] = UserDefaults.standard.string(forKey: "strictnessLevel") ?? "gentle"
