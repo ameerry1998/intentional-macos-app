@@ -3365,6 +3365,38 @@ class FocusMonitor {
         // Guard against stacking: if one is already up, do nothing.
         if planlessGateOverlay?.isShowing == true { return }
 
+        // planOnTheFly: the gate becomes a "commit to an hour" picker. We pull
+        // this-week Weekly Goals off the IntentionStore actor first, then build
+        // and show the overlay on the main thread with the chips resolved. If the
+        // pull is empty/slow the overlay still shows — with no goal chips it falls
+        // back to a single "Start the hour →" (no-goal) commit, so the wall is
+        // never a dead-end and never blocks on the network.
+        if PlanningMode.current() == .planOnTheFly {
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                let intentions = await IntentionStore.shared.active()
+                let weekOf = AppDelegate.mondayOfWeek(containing: nil)
+                let chips = CommitChipsBuilder.chips(from: intentions, weekOf: weekOf)
+
+                // Re-check the stacking guard after the await — another tick may
+                // have shown it while we were fetching.
+                if self.planlessGateOverlay?.isShowing == true { return }
+
+                let overlay = PlanlessGateOverlayController(appDelegate: self.appDelegate)
+                overlay.commitChips = chips
+                overlay.onCommit = { [weak self] goalId, goalTitle in
+                    overlay.dismiss()
+                    self?.planlessGateOverlay = nil
+                    self?.appDelegate?.startCommittedHour(goalId: goalId, goalTitle: goalTitle)
+                }
+                self.planlessGateOverlay = overlay
+                overlay.show()
+                self.appDelegate?.postLog("☀️ Commit gate shown — \(chips.count) goal chip(s)")
+            }
+            return
+        }
+
+        // Legacy planAhead path: "Plan my day" → coach chat, "Snooze" → dismiss.
         let overlay = PlanlessGateOverlayController(appDelegate: appDelegate)
         overlay.onPlanMyDay = { [weak self] in
             overlay.dismiss()
