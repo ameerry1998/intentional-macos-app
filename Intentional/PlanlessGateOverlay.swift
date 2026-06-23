@@ -21,6 +21,13 @@ class PlanlessGateOverlayController {
     /// "Take a real break" tapped.
     var onTakeRealBreak: (() -> Void)?
 
+    /// Group C commit mode. When non-empty (planOnTheFly), the overlay renders a
+    /// "What's the next hour for?" chip picker + a primary Start instead of the
+    /// legacy "Plan my day / Snooze" pair. Set BEFORE calling show().
+    var commitChips: [(id: UUID, title: String)] = []
+    /// Commit fired: (pickedGoalId, pickedGoalTitle). Both nil = "no goal".
+    var onCommit: ((_ goalId: UUID?, _ goalTitle: String?) -> Void)?
+
     init(appDelegate: AppDelegate?) {
         self.appDelegate = appDelegate
     }
@@ -31,6 +38,8 @@ class PlanlessGateOverlayController {
         let viewModel = PlanlessGateViewModel()
         viewModel.onPlanMyDay = { [weak self] in self?.onPlanMyDay?() }
         viewModel.onTakeRealBreak = { [weak self] in self?.onTakeRealBreak?() }
+        viewModel.commitChips = commitChips
+        viewModel.onCommit = { [weak self] id, title in self?.onCommit?(id, title) }
 
         for (index, screen) in NSScreen.screens.enumerated() {
             let view = PlanlessGateView(viewModel: viewModel)
@@ -75,6 +84,12 @@ class PlanlessGateOverlayController {
 class PlanlessGateViewModel: ObservableObject {
     var onPlanMyDay: (() -> Void)?
     var onTakeRealBreak: (() -> Void)?
+
+    /// Group C commit mode (set by the controller before show()).
+    var commitChips: [(id: UUID, title: String)] = []
+    var onCommit: ((_ goalId: UUID?, _ goalTitle: String?) -> Void)?
+    /// nil = "No goal" pseudo-chip selected (the default).
+    @Published var selectedChipIndex: Int? = nil
 }
 
 // MARK: - SwiftUI View
@@ -100,58 +115,12 @@ struct PlanlessGateView: View {
             VStack {
                 Spacer()
 
-                VStack(spacing: 0) {
-                    Text("PLAN YOUR DAY")
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(1.5)
-                        .foregroundColor(accentStart.opacity(0.9))
-                        .padding(.bottom, 18)
-
-                    Text("You haven't planned today.")
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundColor(textPrimary)
-                        .multilineTextAlignment(.center)
-                        .padding(.bottom, 10)
-
-                    Text("Pick what you're working on. Until you plan most of your day, your web browsers stay locked — everything else works.")
-                        .font(.system(size: 15))
-                        .foregroundColor(textSecondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                        .frame(maxWidth: 380)
-                        .padding(.bottom, 30)
-
-                    Button(action: { viewModel.onPlanMyDay?() }) {
-                        Text("Plan my day →")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(
-                                LinearGradient(colors: [accentStart, accentEnd],
-                                               startPoint: .leading, endPoint: .trailing)
-                            )
-                            .cornerRadius(12)
+                Group {
+                    if viewModel.commitChips.isEmpty {
+                        legacyContent
+                    } else {
+                        commitContent
                     }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: 320)
-                    .padding(.bottom, 12)
-
-                    Button(action: { viewModel.onTakeRealBreak?() }) {
-                        Text("Snooze (browsers stay locked)")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Color.white.opacity(0.05))
-                            .cornerRadius(12)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: 320)
                 }
                 .padding(40)
                 .frame(maxWidth: 460)
@@ -171,5 +140,193 @@ struct PlanlessGateView: View {
                 Spacer()
             }
         }
+    }
+
+    @ViewBuilder private var legacyContent: some View {
+        VStack(spacing: 0) {
+            Text("PLAN YOUR DAY")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.5)
+                .foregroundColor(accentStart.opacity(0.9))
+                .padding(.bottom, 18)
+
+            Text("You haven't planned today.")
+                .font(.system(size: 26, weight: .bold))
+                .foregroundColor(textPrimary)
+                .multilineTextAlignment(.center)
+                .padding(.bottom, 10)
+
+            Text("Pick what you're working on. Until you plan most of your day, your web browsers stay locked — everything else works.")
+                .font(.system(size: 15))
+                .foregroundColor(textSecondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .frame(maxWidth: 380)
+                .padding(.bottom, 30)
+
+            Button(action: { viewModel.onPlanMyDay?() }) {
+                Text("Plan my day →")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(
+                        LinearGradient(colors: [accentStart, accentEnd],
+                                       startPoint: .leading, endPoint: .trailing)
+                    )
+                    .cornerRadius(12)
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: 320)
+            .padding(.bottom, 12)
+
+            Button(action: { viewModel.onTakeRealBreak?() }) {
+                Text("Snooze (browsers stay locked)")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Color.white.opacity(0.05))
+                    .cornerRadius(12)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: 320)
+        }
+    }
+
+    @ViewBuilder private var commitContent: some View {
+        VStack(spacing: 0) {
+            Text("COMMIT TO AN HOUR")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.5)
+                .foregroundColor(accentStart.opacity(0.9))
+                .padding(.bottom, 18)
+
+            Text("What's the next hour for?")
+                .font(.system(size: 26, weight: .bold))
+                .foregroundColor(textPrimary)
+                .multilineTextAlignment(.center)
+                .padding(.bottom, 22)
+
+            // Chip row: one chip per this-week Weekly Goal + a "No goal" chip.
+            // Selecting a chip just sets the index; Start commits the hour.
+            FlowChips(
+                titles: ["No goal"] + viewModel.commitChips.map { $0.title },
+                selectedIndex: chipSelectionBinding,
+                accent: accentStart
+            )
+            .padding(.bottom, 26)
+
+            Button(action: {
+                // index 0 == "No goal" pseudo-chip → nil/nil.
+                if let idx = viewModel.selectedChipIndex {
+                    let chip = viewModel.commitChips[idx]
+                    viewModel.onCommit?(chip.id, chip.title)
+                } else {
+                    viewModel.onCommit?(nil, nil)
+                }
+            }) {
+                Text(startLabel)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(
+                        LinearGradient(colors: [accentStart, accentEnd],
+                                       startPoint: .leading, endPoint: .trailing)
+                    )
+                    .cornerRadius(12)
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: 320)
+
+            Text("60 minutes. Your browsers unlock for this goal until the hour's up.")
+                .font(.system(size: 12))
+                .foregroundColor(textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
+                .padding(.top, 14)
+        }
+    }
+
+    /// Maps the view-model's optional selectedChipIndex (nil = "No goal", at UI
+    /// index 0) to a non-optional UI index for the chip row binding.
+    private var chipSelectionBinding: Binding<Int> {
+        Binding(
+            get: { (viewModel.selectedChipIndex.map { $0 + 1 }) ?? 0 },
+            set: { uiIndex in
+                viewModel.selectedChipIndex = uiIndex == 0 ? nil : uiIndex - 1
+            }
+        )
+    }
+
+    private var startLabel: String {
+        if let idx = viewModel.selectedChipIndex {
+            return "Start: \(viewModel.commitChips[idx].title) →"
+        }
+        return "Start the hour →"
+    }
+}
+
+// MARK: - Chip row
+
+/// A simple wrapping chip selector. Single-select; index 0 is always present
+/// (the caller seeds a "No goal" chip there). Kept dependency-free (no external
+/// flow-layout package) since the chip count is small (this-week Weekly Goals).
+private struct FlowChips: View {
+    let titles: [String]
+    @Binding var selectedIndex: Int
+    let accent: Color
+
+    private let textPrimary = Color(white: 0.95)
+    private let textSecondary = Color(white: 0.55)
+
+    var body: some View {
+        // Rows of up to 3 chips so long goal titles don't overflow the 460-wide card.
+        let rows = stride(from: 0, to: titles.count, by: 3).map {
+            Array($0..<min($0 + 3, titles.count))
+        }
+        VStack(spacing: 10) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 10) {
+                    ForEach(row, id: \.self) { i in
+                        chip(at: i)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: 380)
+    }
+
+    @ViewBuilder private func chip(at i: Int) -> some View {
+        let isSelected = i == selectedIndex
+        Button(action: { selectedIndex = i }) {
+            Text(titles[i])
+                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                .foregroundColor(isSelected ? .white : textSecondary)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(
+                    Group {
+                        if isSelected {
+                            LinearGradient(colors: [accent, accent.opacity(0.85)],
+                                           startPoint: .leading, endPoint: .trailing)
+                        } else {
+                            Color.white.opacity(0.06)
+                        }
+                    }
+                )
+                .cornerRadius(20)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20)
+                        .stroke(isSelected ? Color.clear : Color.white.opacity(0.14), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
     }
 }
