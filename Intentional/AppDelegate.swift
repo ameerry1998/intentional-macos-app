@@ -2420,6 +2420,35 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Group C — "commit to an hour". Starts a real 60-minute FocusModeController
+    /// focus session (the session IS the commitment per the MVP architecture:
+    /// it suppresses the wall via the isOn gate guard and earns shared allowance
+    /// minutes via postAllowanceEarn on .focus→.off). No SegmentCommitmentStore
+    /// write — that store stays dormant for the MVP.
+    ///
+    /// - Parameters:
+    ///   - goalId: the picked Weekly Goal's intention id, or nil for "no goal".
+    ///   - goalTitle: the picked goal's title (drives the pill label), or nil.
+    @MainActor
+    func startCommittedHour(goalId: UUID?, goalTitle: String?) {
+        let duration: TimeInterval = 60 * 60   // MVP fixed 60 min, no picker
+        let endAt = Date().addingTimeInterval(duration)
+        focusModeController?.activate(
+            intention: goalTitle,
+            intentionId: goalId,
+            source: .manual,
+            scheduledEndAt: endAt
+        )
+        guard let periodId = focusModeController?.currentPeriod?.id else {
+            postLog("⚠️ startCommittedHour: no period after activate — skipping expiry timers")
+            return
+        }
+        // armSessionExpiryTimers is defined in Group D (warning at -60s + hard
+        // end at endAt that re-fires the wall AT expiry, not up to 60s later).
+        armSessionExpiryTimers(periodId: periodId, endAt: endAt)
+        postLog("⏱️ Committed hour started — goal=\(goalTitle ?? "none") ends \(endAt)")
+    }
+
     /// Fire one coachChat() network turn for the given thread: set the typing
     /// indicator, POST the full thread, append the coach reply + any proposed
     /// focus, and surface a gentle inline error on failure.
