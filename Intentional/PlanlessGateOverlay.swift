@@ -1,6 +1,15 @@
 import Cocoa
 import SwiftUI
 
+/// Borderless NSWindow that can still become key/main. Plain borderless windows
+/// return `canBecomeKey == false`, which would prevent the commit-screen TextField
+/// from ever receiving keyboard focus (the user could see it but not type into it).
+/// Non-skippability is unaffected: this only controls focusability, not dismissal.
+final class KeyableBorderlessWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
 /// Non-skippable, full-screen "planless gate" — the app's first real teeth.
 ///
 /// Shown after ~1 hour of active laptop use with NO focus declared all day
@@ -70,9 +79,11 @@ class PlanlessGateOverlayController {
             let screenFrame = screen.frame
             hostingView.frame = screenFrame
 
-            // Plain NSWindow (not Keyable) — there is no text input here and we
-            // deliberately do NOT route Esc to anything: the gate is non-skippable.
-            let window = NSWindow(
+            // Keyable borderless window — the commit screen hosts a TextField, so
+            // the window MUST be able to become key for the field to receive
+            // keyboard focus. Still non-skippable: borderless, no close button, and
+            // we deliberately do NOT route Esc to anything that dismisses the gate.
+            let window = KeyableBorderlessWindow(
                 contentRect: screenFrame,
                 styleMask: [.borderless],
                 backing: .buffered,
