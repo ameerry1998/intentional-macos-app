@@ -3365,11 +3365,25 @@ class FocusMonitor {
         planlessCheckTimer = t
     }
 
-    /// Evaluated every 60s. When the morning gate is engaged and the user is
-    /// actively at the computer, show the full-screen takeover at most once/day.
+    /// Evaluated every 60s. When the gate is engaged and the user is actively at
+    /// the computer, show the full-screen wall.
+    ///
+    /// - Plan Ahead: once/day (the morning takeover) — stamp `morningGateShownDate`.
+    /// - Plan on the Fly: a gap-filler — DROP the once/day stamp so the wall
+    ///   re-arms after every session / reprieve ends. The `showPlanlessGate`
+    ///   `isShowing` guard prevents stacking; the idle guard prevents firing while
+    ///   the user is away.
     private func checkPlanlessEscalation() {
         guard morningGateEngaged() else { return }
         guard systemIdleSeconds() < 60 else { return }
+
+        if PlanningMode.current() == .planOnTheFly {
+            // No once/day stamp — re-arm every gap. isShowing guard de-dups.
+            showPlanlessGate()
+            return
+        }
+
+        // Plan Ahead: at most once per local day.
         if morningGateShownDate != morningTodayStr() {
             morningGateShownDate = morningTodayStr()
             showPlanlessGate()
