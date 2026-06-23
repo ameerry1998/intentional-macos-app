@@ -3346,6 +3346,21 @@ class FocusMonitor {
         }
     }
 
+    /// Committed-session expiry (Group D, D12): re-fire the planless wall AT the
+    /// moment a committed session ends, instead of waiting up to 60s for the next
+    /// `checkPlanlessEscalation()` tick. Only shows the takeover when the gate is
+    /// actually engaged right now (`morningGateEngaged()` re-checks the wake/bedtime
+    /// window, the morning-gate-enabled flag, and that we're out-of-session) — so
+    /// it never pops the wall outside the configured window. The `showPlanlessGate()`
+    /// `isShowing` guard prevents a double-show if one is already up.
+    func fireHourlyWallNow() {
+        guard morningGateEngaged() else {
+            appDelegate?.postLog("⏱️ Committed session ended — gate not engaged, no wall")
+            return
+        }
+        showPlanlessGate()
+    }
+
     private func showPlanlessGate() {
         // Guard against stacking: if one is already up, do nothing.
         if planlessGateOverlay?.isShowing == true { return }
