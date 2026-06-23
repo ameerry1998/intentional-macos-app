@@ -47,7 +47,7 @@ struct CommitChipsBuilderTests {
 
         print("CommitChipsBuilder")
 
-        test("keeps only this-week, non-deleted, active-status goals") {
+        test("keeps non-deleted, active-status goals of ANY week (incl. unscheduled)") {
             let intentions = [
                 goal("Ship coach loop", week: thisWeek),
                 goal("Old goal", week: lastWeek),
@@ -56,15 +56,21 @@ struct CommitChipsBuilderTests {
                 goal("Abandoned", week: thisWeek, status: .dropped),
                 goal("Tombstoned", week: thisWeek, deleted: true),
                 goal("In flight", week: thisWeek, status: .inProgress),
+                goal("Slipped from last week", week: lastWeek, status: .slipped),
             ]
             let chips = CommitChipsBuilder.chips(from: intentions, weekOf: thisWeek)
             let titles = chips.map { $0.title }
-            assertEqual(titles, ["Ship coach loop", "In flight"], "only this-week planned/in_progress survive")
+            // Order preserved from input (createdAt-ascending). Last-week + unscheduled
+            // + slipped now survive; only .done / .dropped / tombstoned are dropped.
+            assertEqual(titles,
+                        ["Ship coach loop", "Old goal", "Unscheduled", "In flight", "Slipped from last week"],
+                        "planned/in_progress/slipped of any week survive; weekOf no longer filters")
         }
 
-        test("empty when no goals this week") {
+        test("a last-week goal still appears (weekOf clause dropped)") {
             let chips = CommitChipsBuilder.chips(from: [goal("Old", week: lastWeek)], weekOf: thisWeek)
-            assertEqual(chips.count, 0)
+            assertEqual(chips.count, 1)
+            assertEqual(chips.first?.title, "Old")
         }
 
         test("maps id + title faithfully") {
