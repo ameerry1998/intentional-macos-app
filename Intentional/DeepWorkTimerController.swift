@@ -100,6 +100,15 @@ struct StartPromptData {
     var onSkip: () -> Void
 }
 
+/// Committed-session expiry (Group D): the "Keep going +30" affordance shown
+/// inside the EXISTING `.timer` pill body during the last 60s before a committed
+/// session's scheduledEndAt. Set by AppDelegate when a committed session starts;
+/// `onKeepGoing` extends the live period by 30 min and re-arms the expiry timers.
+/// No new PillMode — the button only renders while `viewModel.isApproachingEnd`.
+struct TimerExtendData {
+    let onKeepGoing: () -> Void
+}
+
 struct NoPlanData {
     enum CardState {
         case noPlan        // No schedule today
@@ -692,6 +701,24 @@ class DeepWorkTimerController {
         Self.playSound("Funk")
     }
 
+    /// Committed-session expiry (Group D): attach (or clear) the "Keep going +30"
+    /// affordance. Set when a committed session starts; cleared (nil) on dismiss
+    /// or when the pill is rebuilt for a non-committed session.
+    func setTimerExtend(_ data: TimerExtendData?) {
+        viewModel?.timerExtendData = data
+    }
+
+    /// Committed-session expiry (Group D): move the pill's countdown end after a
+    /// "+30" extension. `vm.endsAt` is a `let`, so we rebuild the pill via
+    /// `show(intention:endsAt:)` (this restarts the 1s countdown against the new
+    /// end and re-snaps the pill to top-right) and re-attach the extend affordance
+    /// so the user can keep extending. Only meaningful while the `.timer` pill is up.
+    func updateEndsAt(intention: String, endsAt: Date) {
+        let extend = viewModel?.timerExtendData
+        show(intention: intention, endsAt: endsAt)
+        viewModel?.timerExtendData = extend
+    }
+
     /// Build updated block from current edit state.
     func buildUpdatedBlockFromEdit() -> ScheduleManager.FocusBlock? {
         guard let vm = viewModel, let data = vm.startRitualData else { return nil }
@@ -1136,6 +1163,10 @@ class DeepWorkTimerViewModel: ObservableObject {
 
     // Coach-Period-Plan ask-to-start prompt (.startPrompt mode)
     @Published var startPromptData: StartPromptData? = nil
+
+    // Committed-session expiry (Group D): "Keep going +30" affordance for the
+    // last 60s of a committed session. nil for non-committed sessions / blocks.
+    @Published var timerExtendData: TimerExtendData? = nil
 
     // No Plan
     @Published var noPlanData: NoPlanData? = nil
@@ -1708,6 +1739,24 @@ struct DeepWorkTimerView: View {
                 .padding(.top, 5)
                 .padding(.bottom, 6)
             } else {
+                // Committed-session expiry (Group D): last-60s "Keep going +30"
+                // affordance. Rendered only when the tick has flagged
+                // isApproachingEnd AND a committed session attached the closure.
+                if viewModel.isApproachingEnd, let extend = viewModel.timerExtendData {
+                    Button(action: { extend.onKeepGoing() }) {
+                        Text("Keep going +30")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
+                            .background(goGreenBright.opacity(0.85))
+                            .cornerRadius(6)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 5)
+                }
+
                 // Normal: stats row
                 HStack {
                     Text(focusStatText)
