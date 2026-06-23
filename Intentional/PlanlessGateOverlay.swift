@@ -15,6 +15,9 @@ class PlanlessGateOverlayController {
 
     weak var appDelegate: AppDelegate?
     private var overlayWindows: [NSWindow] = []
+    /// Strong ref so the controller can mutate the view model after a cap-hit
+    /// (`showNoReprievesLeft()`) while the overlay stays up.
+    private var viewModel: PlanlessGateViewModel?
 
     /// "Plan my day →" tapped.
     var onPlanMyDay: (() -> Void)?
@@ -28,6 +31,12 @@ class PlanlessGateOverlayController {
     /// Commit fired: (pickedGoalId, pickedGoalTitle). Both nil = "no goal".
     var onCommit: ((_ goalId: UUID?, _ goalTitle: String?) -> Void)?
 
+    /// "I'll plan later" tapped — grants a 30-min reprieve (max 3/day).
+    var onPlanLater: (() -> Void)?
+    /// Reprieves remaining today, shown in the "I'll plan later (N× left)" label.
+    /// Set by the caller before `show()`.
+    var reprievesLeftToday: Int = 0
+
     init(appDelegate: AppDelegate?) {
         self.appDelegate = appDelegate
     }
@@ -40,6 +49,9 @@ class PlanlessGateOverlayController {
         viewModel.onTakeRealBreak = { [weak self] in self?.onTakeRealBreak?() }
         viewModel.commitChips = commitChips
         viewModel.onCommit = { [weak self] id, title in self?.onCommit?(id, title) }
+        viewModel.reprievesLeftToday = reprievesLeftToday
+        viewModel.onPlanLater = { [weak self] in self?.onPlanLater?() }
+        self.viewModel = viewModel
 
         for (index, screen) in NSScreen.screens.enumerated() {
             let view = PlanlessGateView(viewModel: viewModel)
@@ -76,6 +88,14 @@ class PlanlessGateOverlayController {
         overlayWindows.removeAll()
     }
 
+    /// Called when "I'll plan later" was tapped but the daily cap is already
+    /// spent. Keeps the wall up and surfaces a brief "no reprieves left today"
+    /// note instead of dismissing.
+    func showNoReprievesLeft() {
+        viewModel?.reprievesLeftToday = 0
+        viewModel?.noReprievesMessageVisible = true
+    }
+
     var isShowing: Bool { !overlayWindows.isEmpty }
 }
 
@@ -84,12 +104,17 @@ class PlanlessGateOverlayController {
 class PlanlessGateViewModel: ObservableObject {
     var onPlanMyDay: (() -> Void)?
     var onTakeRealBreak: (() -> Void)?
+    var onPlanLater: (() -> Void)?
 
     /// Group C commit mode (set by the controller before show()).
     var commitChips: [(id: UUID, title: String)] = []
     var onCommit: ((_ goalId: UUID?, _ goalTitle: String?) -> Void)?
     /// nil = "No goal" pseudo-chip selected (the default).
     @Published var selectedChipIndex: Int? = nil
+
+    // Group B reprieve state.
+    @Published var reprievesLeftToday: Int = 0
+    @Published var noReprievesMessageVisible: Bool = false
 }
 
 // MARK: - SwiftUI View
@@ -195,6 +220,28 @@ struct PlanlessGateView: View {
             }
             .buttonStyle(.plain)
             .frame(maxWidth: 320)
+
+            Button(action: { viewModel.onPlanLater?() }) {
+                Text("I'll plan later (\(viewModel.reprievesLeftToday)× left today)")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: 320)
+            .padding(.top, 8)
+            .disabled(viewModel.reprievesLeftToday <= 0)
+            .opacity(viewModel.reprievesLeftToday <= 0 ? 0.4 : 1.0)
+
+            if viewModel.noReprievesMessageVisible {
+                Text("No reprieves left today — pick something to work on.")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(accentStart.opacity(0.9))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
+                    .padding(.top, 10)
+            }
         }
     }
 
