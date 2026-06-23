@@ -930,14 +930,49 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self.focusMonitor?.onBlockChanged()
             self.mainWindowController?.pushScheduleUpdate()
 
-            if new == .focus && old != .focus {
-                // Cross-device, schedule, and dashboard-toggle paths activate
-                // FocusModeController without going through startFocusSession's
-                // profile picker — so the blocklist is never propagated to
-                // WebsiteBlocker. Apply the user's default profile here so
-                // those paths actually block. The picker path runs AFTER this
-                // and overrides with its explicit profileIds.
-                self.applyDefaultBlockingProfile()
+            // FIX A — a session with NO declared intention must NOT inherit the
+            // default distracting-apps/sites blocklist. "No intention" iff the
+            // period has neither a bound goal id NOR freeform objective text
+            // (post-FIX-C, a "No goal" commit with typed text sets
+            // period.intention = text, so that IS an intention → normal
+            // enforcement; the true no-intention case is No-goal + blank text).
+            // Explicit user 🚫/⏳ rules are unaffected: EnforcementResolver
+            // evaluates rule layers BEFORE the default layer, and WebsiteBlocker
+            // unions rule domains independently — emptying the two lists below
+            // only zeroes the DEFAULT layer, not the user's own rules.
+            let hasIntention = (period?.intentionId != nil) || !((period?.intention ?? "").isEmpty)
+            if new == .focus {
+                if old != .focus {
+                    // Fresh entry into a session. With an intention, propagate the
+                    // user's default profile here (cross-device/schedule/toggle paths
+                    // skip startFocusSession's picker; the picker path runs AFTER
+                    // this and overrides with explicit profileIds). With NO intention,
+                    // empty the default layer at source — DO NOT call
+                    // applyDefaultBlockingProfile(): its applyAlwaysActiveProfiles()
+                    // fallback (taken whenever there's no enabled default profile —
+                    // which is always, post-R6 the profile stores are empty) would
+                    // repopulate the very lists we mean to clear.
+                    if hasIntention {
+                        self.applyDefaultBlockingProfile()
+                    } else {
+                        self.websiteBlocker?.updateDistractingSites([])
+                        self.focusMonitor?.distractingAppBundleIds = []
+                    }
+                } else if !hasIntention {
+                    // Swap-in-place edge: activate() can fire onStateChanged with
+                    // old == new == .focus when the intention CHANGES while a session
+                    // is live (Schedule swap, Cmd+Shift+P, commit-hour swap). On a
+                    // swap INTO a goal-less state the old != .focus branch never runs,
+                    // so the PRIOR goal's default list would persist as stale
+                    // enforcement. Re-clear the default layer here so a goal-less swap
+                    // doesn't keep policing against the previous goal's blocklist.
+                    self.websiteBlocker?.updateDistractingSites([])
+                    self.focusMonitor?.distractingAppBundleIds = []
+                }
+                // (Swap INTO a goal-ful state re-applies per-goal lists via
+                // refreshIntentionEnforcement below; the default layer for that
+                // case is intentionally left as-is — the populate branch is a
+                // fresh-entry concern and the picker/per-goal path owns the rest.)
             }
 
             if new == .focus {
