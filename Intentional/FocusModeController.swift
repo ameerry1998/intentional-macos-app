@@ -346,6 +346,36 @@ final class FocusModeController {
         notify(old: old, new: state, period: nil)
     }
 
+    /// Committed-session expiry (Group D): extend the live FOCUS period's end
+    /// time. Period fields are `let`, so we rebuild the Period with the new
+    /// `scheduledEndAt` — every other field (id, startedAt, intention, source,
+    /// floor/dailyFocus/label) is carried forward unchanged so the timers armed
+    /// against this period id still match after the extend. Persists to disk so
+    /// an app restart mid-extension keeps the later end. Returns the rebuilt
+    /// Period, or nil when there is no live period to extend.
+    ///
+    /// Deliberately does NOT call `notify()`: the state is still `.focus` and the
+    /// intention is unchanged, so there's nothing to fan out. AppDelegate re-arms
+    /// the warning/expiry timers and updates the pill end after calling this.
+    @discardableResult
+    func extendCurrentPeriod(toEnd newEnd: Date) -> Period? {
+        guard let existing = currentPeriod else { return nil }
+        let rebuilt = Period(
+            id: existing.id,
+            startedAt: existing.startedAt,
+            intention: existing.intention,
+            intentionId: existing.intentionId,
+            source: existing.source,
+            floorMinutes: existing.floorMinutes,
+            dailyFocusId: existing.dailyFocusId,
+            label: existing.label,
+            scheduledEndAt: newEnd
+        )
+        currentPeriod = rebuilt
+        saveToDisk()
+        return rebuilt
+    }
+
     // MARK: Internal
 
     private func notify(old: State, new: State, period: Period?) {
