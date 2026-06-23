@@ -134,3 +134,32 @@ struct PlanLaterReprieve {
         return defaults.integer(forKey: Self.countKey)
     }
 }
+
+// MARK: - Pure gate decision (Plan-on-the-Fly)
+
+/// Dependency-free decision for the Plan-on-the-Fly hourly wall. Kept pure so it
+/// is standalone-`swiftc`-testable (FocusMonitor cannot compile in isolation).
+///
+/// Mirrors `FocusMonitor.morningGateEngaged()`'s guards, scoped to the
+/// Plan-on-the-Fly mode: the wall fires iff the mode is `.planOnTheFly`, the user
+/// is NOT in a focus session, NO scheduled block is current, it is NOT bedtime,
+/// the clock is inside the wake→bedtime window, and there is NO active "I'll plan
+/// later" reprieve. In `.off` and `.planAhead`, this predicate is never the
+/// decider (returns false) — `.planAhead` uses the 0.70 day-coverage check.
+enum PlanlessGateLogic {
+    static func planOnTheFlyWallShouldFire(
+        mode: PlanningMode,
+        isOn: Bool,
+        hasCurrentBlock: Bool,
+        isBedtime: Bool,
+        withinWakeWindow: Bool,
+        reprieveActive: Bool
+    ) -> Bool {
+        guard mode == .planOnTheFly else { return false }
+        guard !isOn else { return false }
+        guard !hasCurrentBlock else { return false }
+        guard !isBedtime else { return false }
+        guard withinWakeWindow else { return false }
+        return !reprieveActive
+    }
+}
