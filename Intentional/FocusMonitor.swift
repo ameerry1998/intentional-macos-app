@@ -233,117 +233,15 @@ class FocusMonitor {
     ]
 
     // MARK: - Always-Allowed Apps
-
-    /// Apps that are never blocked during any work block. These are system utilities,
-    /// developer tools, and infrastructure apps that are relevant to virtually any task.
-    private static let alwaysAllowedBundleIds: Set<String> = [
-        // ── Terminals ──
-        "com.apple.Terminal",
-        "com.googlecode.iterm2",
-        "dev.warp.Warp-Stable",
-        "io.alacritty",
-        "com.github.wez.wezterm",
-        "net.kovidgoyal.kitty",
-        "com.panic.Prompt",                     // SSH client
-        "se.king.Prompt3",
-
-        // ── IDEs & Code Editors ──
-        "com.apple.dt.Xcode",
-        "com.microsoft.VSCode",
-        "com.vscodium",
-        "com.sublimetext.4",
-        "com.sublimetext.3",
-        "com.jetbrains.intellij",
-        "com.jetbrains.intellij.ce",
-        "com.jetbrains.WebStorm",
-        "com.jetbrains.pycharm",
-        "com.jetbrains.pycharm.ce",
-        "com.jetbrains.CLion",
-        "com.jetbrains.goland",
-        "com.jetbrains.rider",
-        "com.jetbrains.rubymine",
-        "com.jetbrains.PhpStorm",
-        "com.jetbrains.fleet",
-        "com.todesktop.230313mzl4w4u92",       // Cursor
-        "dev.zed.Zed",
-        "com.panic.Nova",
-        "com.barebones.bbedit",
-        "co.noteplan.NotePlan3",
-        "md.obsidian",
-        "com.github.atom",
-
-        // ── Password Managers ──
-        "com.1password.1password",
-        "com.agilebits.onepassword7",
-        "com.lastpass.LastPass",
-        "com.bitwarden.desktop",
-        "org.keepassxc.keepassxc",
-
-        // ── Spotlight & Launchers ──
-        "com.apple.Spotlight",
-        "com.runningwithcrayons.Alfred",
-        "com.raycast.macos",
-
-        // ── Notification Center / System Processes ──
-        "com.apple.notificationcenterui",
-        "com.apple.controlcenter",
-
-        // ── VPN & Network Security ──
-        "com.wireguard.macos",
-        "net.tunnelblick.tunnelblick",
-        "com.tailscale.ipn.macos",
-
-        // ── Clipboard Managers ──
-        "com.sindresorhus.Paste",
-        "com.p5sys.jump-desktop-connect",
-
-        // ── Window Management ──
-        "com.knollsoft.Rectangle",
-        "com.hegenberg.BetterTouchTool",
-        "com.manytricks.Moom",
-        "com.crowdcafe.windowmagnet",
-
-        // ── Screenshot & Recording ──
-        "com.apple.Screenshot",
-        "cc.ffitch.shottr",
-        "com.cleanshot.CleanShot-X",
-        "com.getdropzone.Dropzone5",
-
-        // ── Virtualization & Containers ──
-        "com.docker.docker",
-        "com.docker.Docker",
-        "com.utmapp.UTM",
-        "com.parallels.desktop.console",
-        "com.vmware.fusion",
-
-        // ── Database Tools ──
-        "com.tinyapp.TablePlus",
-        "eu.sequel-ace.sequel-ace",
-        "com.apple.dt.Instruments",
-
-        // ── API & Dev Tools ──
-        "com.postmanlabs.mac",
-        "com.insomnia.app",
-        "com.charlesproxy.Charles",
-        "com.proxyman.NSProxy",
-
-        // ── Git GUI ──
-        "com.git-tower.Tower3",
-        "com.sublimemerge",
-        "com.github.GitHubClient",              // GitHub Desktop
-        "com.RowDaBoat.GitX",
-        "abz.SourceTree",
-
-        // ── Calendar, Contacts, Reminders (planning/scheduling tools) ──
-        "com.apple.iCal",
-        "com.apple.AddressBook",
-        "com.apple.reminders",
-        "com.apple.Notes",
-
-        // ── File Management & Archiving ──
-        "com.apple.archiveutility",
-        "com.apple.dt.FileMerge",
-    ]
+    //
+    // FIX D2 (2026-06-23): the hardcoded `alwaysAllowedBundleIds` static set was
+    // DELETED. The dev-tool safety set (terminals/IDEs/password managers/etc.) now
+    // lives as editable ✅ rules (seeded by the SafetySetMigration, FIX D1) and is
+    // resolved by EnforcementResolver as `.allow(.allowRule)` → routed through
+    // `scoreNonBrowserApp(isAllowed: true)`: never blocked, but scored against the
+    // goal so the focus score stays honest. The `com.apple.*` system auto-allow
+    // below (and `appleEntertainmentBundleIds`) is a SEPARATE broad heuristic and
+    // is intentionally kept.
 
     /// Apple entertainment apps that SHOULD be scored by the LLM (excluded from com.apple.* auto-allow).
     private static let appleEntertainmentBundleIds: Set<String> = [
@@ -2330,26 +2228,10 @@ class FocusMonitor {
             return
         }
 
-        // Always-allowed apps: never block system utilities, terminals, password managers, etc.
-        if Self.alwaysAllowedBundleIds.contains(bid) {
-            debugLog("👁️ EXIT: \(appName) is always-allowed")
-            handleRelevantContent()
-            stopBrowserPolling()
-            logAssessment(
-                title: appName,
-                intention: scheduleManager?.currentBlock?.title ?? "",
-                relevant: true,
-                confidence: 100,
-                reason: "Always-allowed app",
-                action: "none"
-            )
-            startWorkTickTimer(appName: appName)
-            // Background audio detection: mute distracting sources even when switching to always-allowed apps
-            if state.isWork && isEnforcementEnabled(.backgroundAudioDetection) {
-                muteBackgroundDistractingAudio()
-            }
-            return
-        }
+        // FIX D2 (2026-06-23): the hardcoded always-allowed bundle-id branch was
+        // removed here. The dev-tool safety set is now editable ✅ rules resolved
+        // above by EnforcementResolver as `.allow(.allowRule)`, which FIX D3 routes
+        // through `scoreNonBrowserApp(isAllowed: true)` (never blocked, but scored).
 
         // If it's a browser, read tab title via AppleScript and start polling
         if Self.browserBundleIds.contains(bid) {
