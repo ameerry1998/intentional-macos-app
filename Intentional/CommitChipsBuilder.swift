@@ -17,10 +17,11 @@ enum CommitChipsBuilder {
     static func chips(from intentions: [Intention],
                       weekOf: String,
                       now: Date = Date()) -> [(id: UUID, title: String)] {
-        intentions
-            .filter { $0.deletedAt == nil }
-            .filter { $0.weekOf == weekOf }
-            .filter { $0.status != .done && $0.status != .dropped }
-            .map { (id: $0.id, title: $0.name) }
+        // `now` is reserved for future "this-hour" filtering; currently unused.
+        let candidates: [Intention] = intentions.filter {
+            $0.deletedAt == nil && $0.weekOf == weekOf
+                && $0.status != .done && $0.status != .dropped
+        }
+        return candidates.map { (id: $0.id, title: $0.name) }
     }
 }
