@@ -24,9 +24,19 @@ class PlanlessGateOverlayController {
     /// "Take a real break" tapped.
     var onTakeRealBreak: (() -> Void)?
 
-    /// Group C commit mode. When non-empty (planOnTheFly), the overlay renders a
-    /// "What's the next hour for?" chip picker + a primary Start instead of the
-    /// legacy "Plan my day / Snooze" pair. Set BEFORE calling show().
+    /// Group C commit mode flag. When true (planOnTheFly — the DEFAULT), the
+    /// overlay ALWAYS renders the "What's the next hour for?" chip picker + a
+    /// primary Start + the "I'll plan later" reprieve, even with zero chips (the
+    /// chip row falls back to just "No goal"). When false (legacy planAhead), it
+    /// renders the "Plan my day / Snooze" pair. This is explicit and NOT inferred
+    /// from chip-emptiness — a planOnTheFly user with no weekly goals must still
+    /// get the commit screen (and its reprieve), not the legacy one. Set BEFORE
+    /// calling show().
+    var commitMode: Bool = false
+
+    /// Group C commit mode chips. One chip per this-week Weekly Goal. May be empty
+    /// even in commit mode (then the chip row shows only "No goal"). Set BEFORE
+    /// calling show().
     var commitChips: [(id: UUID, title: String)] = []
     /// Commit fired: (pickedGoalId, pickedGoalTitle). Both nil = "no goal".
     var onCommit: ((_ goalId: UUID?, _ goalTitle: String?) -> Void)?
@@ -47,6 +57,7 @@ class PlanlessGateOverlayController {
         let viewModel = PlanlessGateViewModel()
         viewModel.onPlanMyDay = { [weak self] in self?.onPlanMyDay?() }
         viewModel.onTakeRealBreak = { [weak self] in self?.onTakeRealBreak?() }
+        viewModel.commitMode = commitMode
         viewModel.commitChips = commitChips
         viewModel.onCommit = { [weak self] id, title in self?.onCommit?(id, title) }
         viewModel.reprievesLeftToday = reprievesLeftToday
@@ -106,7 +117,12 @@ class PlanlessGateViewModel: ObservableObject {
     var onTakeRealBreak: (() -> Void)?
     var onPlanLater: (() -> Void)?
 
-    /// Group C commit mode (set by the controller before show()).
+    /// Group C commit mode (set by the controller before show()). True =
+    /// planOnTheFly → always render commitContent (chip picker + Start + reprieve),
+    /// even with zero chips. False = legacy planAhead → render legacyContent.
+    @Published var commitMode: Bool = false
+
+    /// Group C commit mode chips (set by the controller before show()).
     var commitChips: [(id: UUID, title: String)] = []
     var onCommit: ((_ goalId: UUID?, _ goalTitle: String?) -> Void)?
     /// nil = "No goal" pseudo-chip selected (the default).
@@ -141,10 +157,10 @@ struct PlanlessGateView: View {
                 Spacer()
 
                 Group {
-                    if viewModel.commitChips.isEmpty {
-                        legacyContent
-                    } else {
+                    if viewModel.commitMode {
                         commitContent
+                    } else {
+                        legacyContent
                     }
                 }
                 .padding(40)
@@ -297,6 +313,31 @@ struct PlanlessGateView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)
                 .padding(.top, 14)
+
+            // Secondary action: the spec-mandated "I'll plan later" reprieve
+            // (D10/D15). Grants a 30-min reprieve (max 3/day); disabled + dimmed
+            // at the daily cap. Mirrors the legacyContent reprieve button exactly.
+            Button(action: { viewModel.onPlanLater?() }) {
+                Text("I'll plan later (\(viewModel.reprievesLeftToday)× left today)")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: 320)
+            .padding(.top, 8)
+            .disabled(viewModel.reprievesLeftToday <= 0)
+            .opacity(viewModel.reprievesLeftToday <= 0 ? 0.4 : 1.0)
+
+            if viewModel.noReprievesMessageVisible {
+                Text("No reprieves left today — pick something to work on.")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(accentStart.opacity(0.9))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
+                    .padding(.top, 10)
+            }
         }
     }
 

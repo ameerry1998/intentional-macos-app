@@ -3427,6 +3427,7 @@ class FocusMonitor {
                 if self.planlessGateOverlay?.isShowing == true { return }
 
                 let overlay = PlanlessGateOverlayController(appDelegate: self.appDelegate)
+                overlay.commitMode = true
                 overlay.commitChips = chips
                 overlay.reprievesLeftToday =
                     self.appDelegate?.planLaterReprieve.remainingReprievesToday(now: Date()) ?? 0
