@@ -3423,10 +3423,12 @@ class FocusMonitor {
                 overlay.commitChips = chips
                 overlay.reprievesLeftToday =
                     self.appDelegate?.planLaterReprieve.remainingReprievesToday(now: Date()) ?? 0
-                overlay.onCommit = { [weak self] goalId, goalTitle in
+                overlay.onCommit = { [weak self] goalId, goalTitle, durationMinutes, saveAsGoal in
                     overlay.dismiss()
                     self?.planlessGateOverlay = nil
-                    self?.appDelegate?.startCommittedHour(goalId: goalId, goalTitle: goalTitle)
+                    self?.appDelegate?.startCommittedHour(
+                        goalId: goalId, goalTitle: goalTitle,
+                        durationMinutes: durationMinutes, saveAsGoal: saveAsGoal)
                 }
                 overlay.onPlanLater = { [weak self] in
                     // "I'll plan later" — grant a 30-min reprieve (max 3/day). On

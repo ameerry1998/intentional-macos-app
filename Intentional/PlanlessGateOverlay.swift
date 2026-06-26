@@ -47,8 +47,10 @@ class PlanlessGateOverlayController {
     /// even in commit mode (then the chip row shows only "No goal"). Set BEFORE
     /// calling show().
     var commitChips: [(id: UUID, title: String)] = []
-    /// Commit fired: (pickedGoalId, pickedGoalTitle). Both nil = "no goal".
-    var onCommit: ((_ goalId: UUID?, _ goalTitle: String?) -> Void)?
+    /// Commit fired: (goalId, goalTitle, durationMinutes, saveAsGoal). goalId nil =
+    /// "no goal" (freeform path). saveAsGoal only meaningful on the freeform path.
+    var onCommit: ((_ goalId: UUID?, _ goalTitle: String?,
+                    _ durationMinutes: Int, _ saveAsGoal: Bool) -> Void)?
 
     /// "I'll plan later" tapped — grants a 30-min reprieve (max 3/day).
     var onPlanLater: (() -> Void)?
@@ -68,7 +70,9 @@ class PlanlessGateOverlayController {
         viewModel.onTakeRealBreak = { [weak self] in self?.onTakeRealBreak?() }
         viewModel.commitMode = commitMode
         viewModel.commitChips = commitChips
-        viewModel.onCommit = { [weak self] id, title in self?.onCommit?(id, title) }
+        viewModel.onCommit = { [weak self] id, title, mins, save in
+            self?.onCommit?(id, title, mins, save)
+        }
         viewModel.reprievesLeftToday = reprievesLeftToday
         viewModel.onPlanLater = { [weak self] in self?.onPlanLater?() }
         self.viewModel = viewModel
@@ -135,7 +139,8 @@ class PlanlessGateViewModel: ObservableObject {
 
     /// Group C commit mode chips (set by the controller before show()).
     var commitChips: [(id: UUID, title: String)] = []
-    var onCommit: ((_ goalId: UUID?, _ goalTitle: String?) -> Void)?
+    var onCommit: ((_ goalId: UUID?, _ goalTitle: String?,
+                    _ durationMinutes: Int, _ saveAsGoal: Bool) -> Void)?
     /// nil = "No goal" pseudo-chip selected (the default).
     @Published var selectedChipIndex: Int? = nil
 
@@ -150,6 +155,12 @@ struct PlanlessGateView: View {
     @ObservedObject var viewModel: PlanlessGateViewModel
 
     @State private var typedObjective: String = ""
+    @State private var saveAsGoal: Bool = false
+    @State private var durationMinutes: Int = {
+        let stored = UserDefaults.standard.integer(forKey: "committedHourDurationMinutes")
+        return stored == 0 ? 60 : stored
+    }()
+    private let durationOptions = [15, 30, 60]
 
     private let cardBg = Color(red: 0.06, green: 0.06, blue: 0.08)
     private let textPrimary = Color(white: 0.95)
@@ -288,19 +299,26 @@ struct PlanlessGateView: View {
                 .multilineTextAlignment(.center)
                 .padding(.bottom, 22)
 
-            // Chip row: one chip per this-week Weekly Goal + a "No goal" chip.
-            // Selecting a chip just sets the index; Start commits the hour.
-            FlowChips(
-                titles: ["No goal"] + viewModel.commitChips.map { $0.title },
-                selectedIndex: chipSelectionBinding,
-                accent: accentStart
-            )
-            .padding(.bottom, 18)
+            // Chip row OR empty state. When this week has no goals (D4) we drop the
+            // chip row entirely and make the freeform field the primary path.
+            if viewModel.commitChips.isEmpty {
+                Text("No goals set for this week — just tell me what you're working on.")
+                    .font(.system(size: 14))
+                    .foregroundColor(textSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 360)
+                    .padding(.bottom, 16)
+            } else {
+                FlowChips(
+                    titles: ["No goal"] + viewModel.commitChips.map { $0.title },
+                    selectedIndex: chipSelectionBinding,
+                    accent: accentStart
+                )
+                .padding(.bottom, 18)
+            }
 
-            // Freeform objective: when no goal chip is selected, the user can
-            // type what they're working on. The text becomes the session's
-            // intention (period.intention) so AI scoring runs against it and
-            // the no-intention default-blocklist skip (FIX A) does NOT apply.
+            // Freeform objective: when no goal chip is selected, the text becomes the
+            // session intention (period.intention) so AI scoring runs against it.
             TextField("What are you working on?", text: $typedObjective)
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
@@ -314,17 +332,35 @@ struct PlanlessGateView: View {
                 )
                 .cornerRadius(10)
                 .frame(maxWidth: 320)
-                .padding(.bottom, 22)
+                .padding(.bottom, 12)
+
+            // D5: opt-in "save as a goal for this week". Only relevant on the freeform
+            // path (no chip selected); hidden when a goal chip is chosen.
+            if viewModel.selectedChipIndex == nil {
+                Toggle(isOn: $saveAsGoal) {
+                    Text("Save as a goal for this week")
+                        .font(.system(size: 13))
+                        .foregroundColor(textSecondary)
+                }
+                .toggleStyle(.checkbox)
+                .frame(maxWidth: 320, alignment: .leading)
+                .padding(.bottom, 16)
+            }
+
+            // D7: duration picker (15 / 30 / 60). Remembered across sessions.
+            // Extracted into `durationPicker` to keep commitContent's VStack under
+            // SwiftUI's 10-child @ViewBuilder ceiling.
+            durationPicker
+                .padding(.bottom, 18)
 
             Button(action: {
-                // index 0 == "No goal" pseudo-chip → no goal id; the freeform
-                // objective (if any) becomes the session intention.
+                UserDefaults.standard.set(durationMinutes, forKey: "committedHourDurationMinutes")
                 if let idx = viewModel.selectedChipIndex {
                     let chip = viewModel.commitChips[idx]
-                    viewModel.onCommit?(chip.id, chip.title)
+                    viewModel.onCommit?(chip.id, chip.title, durationMinutes, false)
                 } else {
                     let t = typedObjective.trimmingCharacters(in: .whitespacesAndNewlines)
-                    viewModel.onCommit?(nil, t.isEmpty ? nil : t)
+                    viewModel.onCommit?(nil, t.isEmpty ? nil : t, durationMinutes, saveAsGoal)
                 }
             }) {
                 Text(startLabel)
@@ -341,7 +377,7 @@ struct PlanlessGateView: View {
             .buttonStyle(.plain)
             .frame(maxWidth: 320)
 
-            Text("60 minutes. Your browsers unlock for this goal until the hour's up.")
+            Text("\(durationMinutes) minutes. Your browsers unlock for this goal until it's up.")
                 .font(.system(size: 12))
                 .foregroundColor(textSecondary)
                 .multilineTextAlignment(.center)
@@ -373,6 +409,39 @@ struct PlanlessGateView: View {
                     .padding(.top, 10)
             }
         }
+    }
+
+    /// 15 / 30 / 60 pill row. Extracted from commitContent to keep that VStack
+    /// under SwiftUI's 10-child @ViewBuilder ceiling.
+    @ViewBuilder private var durationPicker: some View {
+        HStack(spacing: 10) {
+            ForEach(durationOptions, id: \.self) { mins in
+                Button(action: { durationMinutes = mins }) {
+                    Text("\(mins) min")
+                        .font(.system(size: 13, weight: durationMinutes == mins ? .semibold : .medium))
+                        .foregroundColor(durationMinutes == mins ? .white : textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(
+                            Group {
+                                if durationMinutes == mins {
+                                    LinearGradient(colors: [accentStart, accentStart.opacity(0.85)],
+                                                   startPoint: .leading, endPoint: .trailing)
+                                } else {
+                                    Color.white.opacity(0.06)
+                                }
+                            }
+                        )
+                        .cornerRadius(20)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20)
+                                .stroke(durationMinutes == mins ? Color.clear : Color.white.opacity(0.14), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: 320)
     }
 
     /// Maps the view-model's optional selectedChipIndex (nil = "No goal", at UI
