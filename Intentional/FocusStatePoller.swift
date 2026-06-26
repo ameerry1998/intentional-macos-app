@@ -119,14 +119,10 @@ final class FocusStatePoller {
         lastKnownActive = active
         lastKnownSessionId = sessionId
 
-        // Per product scope (May 2026): puck's only role for now is morning alarm
-        // dismissal. Puck-triggered focus sessions on the backend are ignored by
-        // the Mac client — we do not engage local enforcement for them. The
-        // backend session record stays as-is; we just don't react.
-        if triggeredBy == "puck" {
-            appDelegate?.postLog("🔄 FocusStatePoller: ignoring puck-triggered session (puck = alarm only for now)")
-            return
-        }
+        // Puck-triggered focus sessions ARE now honored on the Mac: tapping the
+        // puck on iPhone starts a backend session that engages enforcement here
+        // (the phone→Mac tie-in). They flow through the same path as
+        // `.crossDevice` sessions, classified `.puck` below.
 
         // The Mac runs its OWN scheduled blocks locally (ScheduleManager →
         // onBlockChanged → FocusModeController.activate, in correct LOCAL time).

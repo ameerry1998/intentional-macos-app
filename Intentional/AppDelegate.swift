@@ -1173,13 +1173,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self = self else { return }
                 if action == "start" {
                     self.postLog("🔌 Focus signal: START (session: \(sessionId), triggeredBy: \(triggeredBy))")
-                    // Per product scope (May 2026): puck = morning alarm only for now.
-                    // Ignore puck-triggered focus start signals — the Mac does not
-                    // engage local enforcement for them.
-                    if triggeredBy == "puck" {
-                        self.postLog("🔌 Focus signal: ignoring puck-triggered start (puck = alarm only for now)")
-                        return
-                    }
+                    // Puck-triggered focus starts ARE now honored: tapping the puck
+                    // on iPhone engages enforcement on the Mac (phone→Mac tie-in).
                     // Mac runs its OWN scheduled blocks locally (correct local time).
                     // The backend schedule cron fires them in UTC (hours early) and
                     // they'd otherwise wrap into a synthetic "ends 23:59" phantom.
@@ -4166,12 +4161,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
-                // Per product scope (May 2026): puck = morning alarm only.
-                // Ignore puck-triggered sessions found on WS reconnect.
-                if triggeredBy == "puck" {
-                    self.postLog("🔌 Found puck-triggered session on reconnect — ignoring (puck = alarm only for now)")
-                    return
-                }
+                // Puck-triggered sessions found on reconnect are now honored
+                // (phone→Mac tie-in) and engage enforcement below.
                 self.postLog("🔌 Found active focus session on reconnect — engaging enforcement (session=\(sessionId), triggeredBy=\(triggeredBy))")
 
                 // Auto-engage with default profile + placeholder intention,
