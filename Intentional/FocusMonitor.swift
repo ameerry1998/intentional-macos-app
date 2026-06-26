@@ -562,12 +562,40 @@ class FocusMonitor {
     private var morningGateShownDate: String?
 
     private func morningGateEnabled() -> Bool {
-        // 3-state planning pref (Group A, 2026-06-22). The gate is engaged for
-        // planAhead (legacy 0.70 day-coverage check) and planOnTheFly
-        // (commit-by-the-hour); only .off disables it. PlanningMode.current()
-        // maps the legacy `forceMorningPlanningEnabled` Bool for installs that
-        // never picked an explicit mode, so existing users keep their setting.
-        return PlanningMode.current() != .off
+        // Two independent switches (C1): the gate is engaged if EITHER is on.
+        return PlanningGates.dailyEnabled || PlanningGates.hourlyEnabled
+    }
+
+    /// The single source of truth for which wall (if any) should show right now.
+    /// Daily governs while the day is unplanned; hourly fills once planned.
+    ///
+    /// NOTE: the `.daily` verdict is decided on day-coverage ALONE — it does NOT
+    /// re-check session / current-block / bedtime / wake-window. Only the `.hourly`
+    /// branch is self-guarded (via `planOnTheFlyWallShouldFire`). Callers that act
+    /// on a `.daily` decision MUST first gate on `morningGateEngaged()` (which
+    /// supplies those guards). Today the only consumers do exactly that.
+    private func currentGateDecision() -> PlanlessGateComposition.Decision {
+        // Daily: 0.70 day-coverage unsatisfied?
+        let dailyUnsatisfied: Bool = {
+            let blocks = scheduleManager?.todaySchedule?.blocks ?? []
+            let (wake, bed) = wakeBedtimeMinutes()
+            return !ScheduleManager.hasSubstantivePlan(
+                blocks: blocks, wakeMinutes: wake, bedtimeMinutes: bed,
+                threshold: Self.morningPlanCoverageThreshold)
+        }()
+        // Hourly: same guards as the Plan-on-the-Fly pure decision.
+        let hourlyGuardsPass = PlanlessGateLogic.planOnTheFlyWallShouldFire(
+            mode: .planOnTheFly,   // mode gate is satisfied by PlanningGates.hourlyEnabled below
+            isOn: appDelegate?.focusModeController?.isOn ?? false,
+            hasCurrentBlock: scheduleManager?.currentBlock != nil,
+            isBedtime: appDelegate?.focusModeController?.state == .bedtime,
+            withinWakeWindow: withinWakeWindowNow(),
+            reprieveActive: appDelegate?.planLaterReprieve.reprieveActive(now: Date()) ?? false)
+        return PlanlessGateComposition.decide(
+            dailyEnabled: PlanningGates.dailyEnabled,
+            hourlyEnabled: PlanningGates.hourlyEnabled,
+            dailyPlanUnsatisfied: dailyUnsatisfied,
+            hourlyGuardsPass: hourlyGuardsPass)
     }
 
     private func wakeBedtimeMinutes() -> (wake: Int, bedtime: Int) {
@@ -577,42 +605,19 @@ class FocusMonitor {
         return (Self.defaultWakeMinutes, Self.defaultBedtimeMinutes)
     }
 
+    /// True when the clock is inside the wake→bedtime window. The QA override
+    /// `morningGateTestForce` (Bool) bypasses the window so the gate can be tested
+    /// any time of day. Single source so `currentGateDecision()` and
+    /// `morningGateEngaged()` can't drift.
+    private func withinWakeWindowNow() -> Bool {
+        if UserDefaults.standard.bool(forKey: "morningGateTestForce") { return true }
+        let now = ScheduleManager.currentMinuteOfDay()
+        let (wake, bed) = wakeBedtimeMinutes()
+        return now >= wake && now < bed
+    }
+
     private func morningPlanUnsatisfied() -> Bool {
-        switch PlanningMode.current() {
-        case .off:
-            // Gate disabled (also short-circuited by morningGateEnabled()).
-            return false
-        case .planAhead:
-            // Existing once-a-day "substantive plan" coverage check (unchanged).
-            let blocks = scheduleManager?.todaySchedule?.blocks ?? []
-            let (wake, bed) = wakeBedtimeMinutes()
-            return !ScheduleManager.hasSubstantivePlan(
-                blocks: blocks, wakeMinutes: wake, bedtimeMinutes: bed,
-                threshold: Self.morningPlanCoverageThreshold)
-        case .planOnTheFly:
-            // The hourly wall fires whenever the user is out-of-session, has no
-            // current scheduled block, isn't in bedtime, is inside the wake
-            // window, and has no active "I'll plan later" reprieve. Routed through
-            // the pure decision so the logic is shared with the standalone test and
-            // stays consistent with morningGateEngaged()'s outer guards (same live
-            // values supplied here).
-            let withinWakeWindow: Bool
-            if UserDefaults.standard.bool(forKey: "morningGateTestForce") {
-                // QA override bypasses the time window (mirrors morningGateEngaged()).
-                withinWakeWindow = true
-            } else {
-                let now = ScheduleManager.currentMinuteOfDay()
-                let (wake, bed) = wakeBedtimeMinutes()
-                withinWakeWindow = (now >= wake && now < bed)
-            }
-            return PlanlessGateLogic.planOnTheFlyWallShouldFire(
-                mode: .planOnTheFly,
-                isOn: appDelegate?.focusModeController?.isOn ?? false,
-                hasCurrentBlock: scheduleManager?.currentBlock != nil,
-                isBedtime: appDelegate?.focusModeController?.state == .bedtime,
-                withinWakeWindow: withinWakeWindow,
-                reprieveActive: appDelegate?.planLaterReprieve.reprieveActive(now: Date()) ?? false)
-        }
+        return currentGateDecision() != .none
     }
 
     private func morningTodayStr() -> String { FocusModeController.todayLocalDateString() }
@@ -626,11 +631,7 @@ class FocusMonitor {
         guard appDelegate?.focusModeController?.isOn != true else { return false }
         guard scheduleManager?.currentBlock == nil else { return false }
         guard appDelegate?.focusModeController?.state != .bedtime else { return false }
-        if !UserDefaults.standard.bool(forKey: "morningGateTestForce") {
-            let now = ScheduleManager.currentMinuteOfDay()
-            let (wake, bed) = wakeBedtimeMinutes()
-            guard now >= wake && now < bed else { return false }
-        }
+        guard withinWakeWindowNow() else { return false }
         return morningPlanUnsatisfied()
     }
 
@@ -3369,16 +3370,18 @@ class FocusMonitor {
         guard morningGateEngaged() else { return }
         guard systemIdleSeconds() < 60 else { return }
 
-        if PlanningMode.current() == .planOnTheFly {
-            // No once/day stamp — re-arm every gap. isShowing guard de-dups.
+        switch currentGateDecision() {
+        case .hourly:
+            // Gap-filler — no once/day stamp; re-arm every gap. isShowing de-dups.
             showPlanlessGate()
-            return
-        }
-
-        // Plan Ahead: at most once per local day.
-        if morningGateShownDate != morningTodayStr() {
-            morningGateShownDate = morningTodayStr()
-            showPlanlessGate()
+        case .daily:
+            // Plan-your-day takeover — at most once per local day.
+            if morningGateShownDate != morningTodayStr() {
+                morningGateShownDate = morningTodayStr()
+                showPlanlessGate()
+            }
+        case .none:
+            break
         }
     }
 
@@ -3407,7 +3410,7 @@ class FocusMonitor {
         // pull is empty/slow the overlay still shows — with no goal chips it falls
         // back to a single "Start the hour →" (no-goal) commit, so the wall is
         // never a dead-end and never blocks on the network.
-        if PlanningMode.current() == .planOnTheFly {
+        if currentGateDecision() == .hourly {
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 let intentions = await IntentionStore.shared.active()
