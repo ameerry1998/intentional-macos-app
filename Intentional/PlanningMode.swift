@@ -163,3 +163,78 @@ enum PlanlessGateLogic {
         return !reprieveActive
     }
 }
+
+// MARK: - PlanningGates (two independent daily/hourly switches)
+
+/// Replaces the mutually-exclusive `PlanningMode` with two independent booleans:
+/// the daily "plan your day" gate and the hourly "commit an hour" wall. One-shot
+/// migration seeds them from the legacy `planningMode` / `forceMorningPlanningEnabled`
+/// the first time, then the booleans own the state. We do NOT register UserDefaults
+/// defaults for the bools (a registered default would defeat the legacy mapping).
+enum PlanningGates {
+    private static let dailyKey = "dailyGateEnabled"
+    private static let hourlyKey = "hourlyGateEnabled"
+    private static let migratedKey = "planningGatesMigratedV1"
+    private static let legacyModeKey = "planningMode"
+    private static let legacyBoolKey = "forceMorningPlanningEnabled"
+
+    /// Pure legacy→(daily,hourly) mapping. Exposed for the standalone test.
+    static func seedFromLegacy(defaults: UserDefaults) -> (daily: Bool, hourly: Bool) {
+        if let raw = defaults.string(forKey: legacyModeKey) {
+            switch raw {
+            case "off": return (false, false)
+            case "planAhead": return (true, false)
+            case "planOnTheFly": return (false, true)
+            default: break
+            }
+        }
+        // No explicit mode yet → honor the legacy Bool, default posture = hourly.
+        if defaults.object(forKey: legacyBoolKey) == nil { return (false, true) }
+        return defaults.bool(forKey: legacyBoolKey) ? (false, true) : (false, false)
+    }
+
+    static func migrateIfNeeded(defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: migratedKey) else { return }
+        let seed = seedFromLegacy(defaults: defaults)
+        defaults.set(seed.daily, forKey: dailyKey)
+        defaults.set(seed.hourly, forKey: hourlyKey)
+        defaults.set(true, forKey: migratedKey)
+    }
+
+    static var dailyEnabled: Bool { dailyEnabled(defaults: .standard) }
+    static func dailyEnabled(defaults: UserDefaults) -> Bool {
+        migrateIfNeeded(defaults: defaults); return defaults.bool(forKey: dailyKey)
+    }
+    static var hourlyEnabled: Bool { hourlyEnabled(defaults: .standard) }
+    static func hourlyEnabled(defaults: UserDefaults) -> Bool {
+        migrateIfNeeded(defaults: defaults); return defaults.bool(forKey: hourlyKey)
+    }
+
+    static func setDaily(_ on: Bool, defaults: UserDefaults = .standard) {
+        migrateIfNeeded(defaults: defaults); defaults.set(on, forKey: dailyKey)
+    }
+    static func setHourly(_ on: Bool, defaults: UserDefaults = .standard) {
+        migrateIfNeeded(defaults: defaults); defaults.set(on, forKey: hourlyKey)
+    }
+
+    /// Strict-Mode loosening = disabling a gate that was on. Tightening is free.
+    static func isLoosening(oldDaily: Bool, oldHourly: Bool,
+                            newDaily: Bool, newHourly: Bool) -> Bool {
+        (oldDaily && !newDaily) || (oldHourly && !newHourly)
+    }
+}
+
+// MARK: - PlanlessGateComposition (which wall fires when both gates are on)
+
+/// Pure precedence: the daily gate governs while the day is unplanned (the
+/// once/day "plan your day" moment); once the day is planned (or daily is off),
+/// the hourly wall fills uncommitted active hours. Both off → no gate.
+enum PlanlessGateComposition {
+    enum Decision: Equatable { case none, daily, hourly }
+    static func decide(dailyEnabled: Bool, hourlyEnabled: Bool,
+                       dailyPlanUnsatisfied: Bool, hourlyGuardsPass: Bool) -> Decision {
+        if dailyEnabled && dailyPlanUnsatisfied { return .daily }
+        if hourlyEnabled && hourlyGuardsPass { return .hourly }
+        return .none
+    }
+}
