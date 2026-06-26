@@ -645,25 +645,10 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                 appDelegate?.postLog("☀️ SAVE_FORCE_MORNING_PLANNING: enabled=\(enabled)")
             }
 
-        case "SAVE_PLANNING_MODE":
-            // 3-state planning pref (Group A). Loosening directions (toward Off, or
-            // planOnTheFly → planAhead) are partner-gated under Strict Mode — same
-            // window as block-rule loosening (forceMorningPlanningLockEngaged()).
-            // This Swift re-check is the authoritative gate now; once the dashboard
-            // JS strict gate lands (later phase) this still backstops a crafted
-            // bridge message that skips it. Tightening is always free.
-            if let raw = body["mode"] as? String, let next = PlanningMode(rawValue: raw) {
-                let current = PlanningMode.current()
-                let isLoosening = PlanningMode.isLoosening(from: current, to: next)
-                if isLoosening && forceMorningPlanningLockEngaged() {
-                    appDelegate?.postLog("🔒 SAVE_PLANNING_MODE(\(raw)) refused — strict, no unlock window")
-                    callJS("typeof showToast === 'function' && showToast('Strict Mode — loosening planning needs a partner code', 'error')")
-                    callJS("if (typeof hydratePlanningMode === 'function') hydratePlanningMode('\(current.rawValue)');")
-                    return
-                }
-                PlanningMode.set(next)
-                appDelegate?.postLog("🗓️ SAVE_PLANNING_MODE: mode=\(raw)")
-            }
+        case "SAVE_DAILY_GATE":
+            applyPlanningGateChange(setDaily: (body["enabled"] as? Bool) ?? false)
+        case "SAVE_HOURLY_GATE":
+            applyPlanningGateChange(setHourly: (body["enabled"] as? Bool) ?? false)
 
         // LEGACY (R6, 2026-06-11): the Always Allowed Settings page is gone —
         // ✅ rules on the Rules page own this concept now (migrated by
@@ -1216,7 +1201,11 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         result["strictModeEnabled"] = UserDefaults.standard.bool(forKey: "strictModeEnabled")
         result["planFirstPromptEnabled"] = UserDefaults.standard.bool(forKey: "planFirstPromptEnabled")
         result["forceMorningPlanningEnabled"] = UserDefaults.standard.bool(forKey: "forceMorningPlanningEnabled")
-        result["planningMode"] = PlanningMode.current().rawValue
+        result["dailyGateEnabled"] = PlanningGates.dailyEnabled
+        result["hourlyGateEnabled"] = PlanningGates.hourlyEnabled
+        // Back-compat alias (one release): derive the legacy 3-state from the gates.
+        result["planningMode"] = PlanningGates.hourlyEnabled ? "planOnTheFly"
+            : (PlanningGates.dailyEnabled ? "planAhead" : "off")
         // Calm-Down D2: global strictness dial. ScheduleManager reconciles this
         // on launch; "gentle" is the fresh-install default.
         result["strictnessLevel"] = UserDefaults.standard.string(forKey: "strictnessLevel") ?? "gentle"
@@ -1823,6 +1812,31 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
             return false   // active partner-unlock window — loosening allowed
         }
         return true
+    }
+
+    /// Applies a single planning-gate change (C1). Turning a gate OFF is loosening
+    /// and is partner-gated under Strict Mode via the SAME `morning_planning` lock
+    /// as the retired 3-state mode; tightening (turning a gate ON) is always free.
+    /// Authoritative Swift re-check that backstops the dashboard JS gate against a
+    /// crafted bridge message. On refusal it re-hydrates the dashboard to the
+    /// unchanged state.
+    private func applyPlanningGateChange(setDaily daily: Bool? = nil,
+                                         setHourly hourly: Bool? = nil) {
+        let oldDaily = PlanningGates.dailyEnabled
+        let oldHourly = PlanningGates.hourlyEnabled
+        let newDaily = daily ?? oldDaily
+        let newHourly = hourly ?? oldHourly
+        let loosening = PlanningGates.isLoosening(
+            oldDaily: oldDaily, oldHourly: oldHourly, newDaily: newDaily, newHourly: newHourly)
+        if loosening && forceMorningPlanningLockEngaged() {
+            appDelegate?.postLog("🔒 planning gate loosening refused — strict, no unlock window")
+            callJS("typeof showToast === 'function' && showToast('Strict Mode — turning off a planning gate needs a partner code', 'error')")
+            callJS("if (typeof hydratePlanningGates === 'function') hydratePlanningGates(\(oldDaily), \(oldHourly));")
+            return
+        }
+        if let d = daily { PlanningGates.setDaily(d) }
+        if let h = hourly { PlanningGates.setHourly(h) }
+        appDelegate?.postLog("🗓️ planning gate set — daily=\(newDaily) hourly=\(newHourly)")
     }
 
     private func refuseLockedRuleMutation(_ what: String) {

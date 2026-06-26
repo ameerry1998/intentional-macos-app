@@ -5502,21 +5502,26 @@ body.theme-effects-warm::after {
             <span class="toggle-track"></span>
           </label>
         </div>
-        <div class="setting-row" style="padding:4px 16px 14px; flex-direction:column; align-items:stretch; gap:10px;">
+        <div class="setting-row" style="padding:4px 16px 14px;">
           <div style="flex:1;">
-            <div class="setting-label">Planning mode</div>
-            <div class="setting-desc">Off = no planning gate. Plan ahead = a full-screen "plan your day" appears until most of your day is scheduled. Plan on the fly = commit your work an hour at a time; the wall appears whenever you're not in a session.</div>
+            <div class="setting-label">Plan my day</div>
+            <div class="setting-desc">Ask me to plan the day before browsers unlock.</div>
           </div>
-          <div class="seg-control" id="planning-mode-seg" role="radiogroup" aria-label="Planning mode" style="display:flex; gap:6px;">
-            <button type="button" class="seg-btn" data-mode="off" onclick="onPlanningModeSelect('off')">Off</button>
-            <button type="button" class="seg-btn" data-mode="planAhead" onclick="onPlanningModeSelect('planAhead')">Plan ahead</button>
-            <button type="button" class="seg-btn" data-mode="planOnTheFly" onclick="onPlanningModeSelect('planOnTheFly')">Plan on the fly</button>
-          </div>
+          <label class="toggle">
+            <input type="checkbox" id="daily-gate-toggle" onchange="onDailyGateToggle(this.checked)">
+            <span class="toggle-track"></span>
+          </label>
         </div>
-        <style>
-          #planning-mode-seg .seg-btn { flex:1; padding:8px 10px; border-radius:8px; border:1px solid var(--border, rgba(255,255,255,0.12)); background:transparent; color:var(--text-secondary, #aaa); font-size:13px; cursor:pointer; transition:background .12s, color .12s, border-color .12s; }
-          #planning-mode-seg .seg-btn[aria-checked="true"] { background:var(--accent, #F38B5C); color:#1a1119; border-color:var(--accent, #F38B5C); font-weight:600; }
-        </style>
+        <div class="setting-row" style="padding:4px 16px 14px;">
+          <div style="flex:1;">
+            <div class="setting-label">Commit by the hour</div>
+            <div class="setting-desc">When I'm not in a session, ask what the next stretch is for.</div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="hourly-gate-toggle" onchange="onHourlyGateToggle(this.checked)">
+            <span class="toggle-track"></span>
+          </label>
+        </div>
       </div>
 
       <!-- Strictness dial lives in Settings → Strictness (Calm-Down D2).
@@ -6578,49 +6583,48 @@ function onPlanFirstPromptToggle(enabled) {
 }
 window.onPlanFirstPromptToggle = onPlanFirstPromptToggle;
 
-// 3-state Planning Mode control (Group A, 2026-06-22). Persists via
-// SAVE_PLANNING_MODE → UserDefault `planningMode` → PlanningMode.current(),
-// read by FocusMonitor.morningGateEnabled() + BlockStartPolicy (D6).
-// Loosening directions (toward Off, or planOnTheFly → planAhead) are
-// partner-gated under Strict Mode — same window as rules loosening. The Swift
-// SAVE_PLANNING_MODE handler re-checks server-side; this is the UX layer.
-var PLANNING_MODE_RANK = { off: 0, planAhead: 1, planOnTheFly: 2 };
-var _planningModeCurrent = 'planOnTheFly';
-
-function hydratePlanningMode(mode) {
-  if (!PLANNING_MODE_RANK.hasOwnProperty(mode)) mode = 'planOnTheFly';
-  _planningModeCurrent = mode;
-  var seg = document.getElementById('planning-mode-seg');
-  if (!seg) return;
-  var btns = seg.querySelectorAll('.seg-btn');
-  for (var i = 0; i < btns.length; i++) {
-    var on = btns[i].getAttribute('data-mode') === mode;
-    btns[i].setAttribute('aria-checked', on ? 'true' : 'false');
+// Two independent planning gates (C1). Turning a gate OFF is "loosening" and is
+// partner-gated under Strict Mode (same morning_planning lock as before). Turning
+// a gate ON is tightening — always free. Swift re-checks authoritatively.
+function _planningGateLoosenBlocked() {
+  var s = window._strictModeState || {};
+  if (s.enabled && !s.isUnlocked) {
+    sendMessage({ type: 'OPEN_PARTNER_UNLOCK_SHEET', purpose: 'morning_planning' });
+    if (typeof showToast === 'function') showToast('Locked by Strict Mode — ask your partner for the code to change this.', 'error');
+    return true;
   }
+  return false;
 }
-window.hydratePlanningMode = hydratePlanningMode;
 
-function onPlanningModeSelect(mode) {
-  if (!PLANNING_MODE_RANK.hasOwnProperty(mode)) return;
-  if (mode === _planningModeCurrent) return;
-  var isLoosening = PLANNING_MODE_RANK[mode] < PLANNING_MODE_RANK[_planningModeCurrent];
-  if (isLoosening) {
-    var s = window._strictModeState || {};
-    if (s.enabled && !s.isUnlocked) {
-      hydratePlanningMode(_planningModeCurrent);   // revert the visual selection
-      sendMessage({ type: 'OPEN_PARTNER_UNLOCK_SHEET', purpose: 'morning_planning' });
-      if (typeof showToast === 'function') showToast('Locked by Strict Mode — ask your partner for the code to change this.', 'error');
-      return;
-    }
+function onDailyGateToggle(enabled) {
+  if (!enabled && _planningGateLoosenBlocked()) {
+    var el = document.getElementById('daily-gate-toggle');
+    if (el) el.checked = true;   // revert; Swift also re-hydrates on refusal
+    return;
   }
-  hydratePlanningMode(mode);   // optimistic; Swift re-hydrates on refusal
-  sendMessage({ type: 'SAVE_PLANNING_MODE', mode: mode });
-  if (typeof showToast === 'function') {
-    var label = mode === 'off' ? 'Off' : (mode === 'planAhead' ? 'Plan ahead' : 'Plan on the fly');
-    showToast('Planning mode: ' + label);
-  }
+  sendMessage({ type: 'SAVE_DAILY_GATE', enabled: !!enabled });
+  if (typeof showToast === 'function') showToast('Plan my day: ' + (enabled ? 'ON' : 'OFF'));
 }
-window.onPlanningModeSelect = onPlanningModeSelect;
+window.onDailyGateToggle = onDailyGateToggle;
+
+function onHourlyGateToggle(enabled) {
+  if (!enabled && _planningGateLoosenBlocked()) {
+    var el = document.getElementById('hourly-gate-toggle');
+    if (el) el.checked = true;   // revert
+    return;
+  }
+  sendMessage({ type: 'SAVE_HOURLY_GATE', enabled: !!enabled });
+  if (typeof showToast === 'function') showToast('Commit by the hour: ' + (enabled ? 'ON' : 'OFF'));
+}
+window.onHourlyGateToggle = onHourlyGateToggle;
+
+function hydratePlanningGates(daily, hourly) {
+  var d = document.getElementById('daily-gate-toggle');
+  var h = document.getElementById('hourly-gate-toggle');
+  if (d && typeof daily === 'boolean') d.checked = daily;
+  if (h && typeof hourly === 'boolean') h.checked = hourly;
+}
+window.hydratePlanningGates = hydratePlanningGates;
 
 function onStrictModeToggle(checked) {
   var s = window._strictModeState;
@@ -6754,9 +6758,9 @@ window._strictModeLocksResult = function(res) {
       if (planToggle && typeof data.planFirstPromptEnabled === 'boolean') {
         planToggle.checked = data.planFirstPromptEnabled;
       }
-      // Planning Mode 3-way control — pushed in from Swift via GET_SETTINGS.
-      if (typeof data.planningMode === 'string') {
-        hydratePlanningMode(data.planningMode);
+      // Two planning gates — pushed in from Swift via GET_SETTINGS.
+      if (typeof data.dailyGateEnabled === 'boolean' || typeof data.hourlyGateEnabled === 'boolean') {
+        hydratePlanningGates(data.dailyGateEnabled, data.hourlyGateEnabled);
       }
       _updateStrictModeUI();
       if (typeof refreshSidebarStrictPill === 'function') refreshSidebarStrictPill();

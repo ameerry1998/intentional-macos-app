@@ -86,11 +86,13 @@ struct AlwaysPromptBlockStartPolicy: BlockStartPolicy {
 /// change here. `context` is passed so the *selection* itself can later depend
 /// on the block / strict flags without touching call sites.
 func activeBlockStartPolicy(for context: BlockStartContext) -> BlockStartPolicy {
-    // D6 (2026-06-22): in "plan on the fly", a scheduled block must ask-to-start,
-    // never hard auto-start — the focus session is the user's commitment, so it's
-    // always opt-in. Otherwise fall back to the gentle policy (auto-start when the
-    // user is already active, prompt when they've walked away).
-    if PlanningMode.current() == .planOnTheFly {
+    // D6 (2026-06-22; C1 two-gate model, 2026-06-26): when the hourly "commit by
+    // the hour" gate is on, a scheduled block must ask-to-start, never hard
+    // auto-start — the focus session is the user's commitment, so it's always
+    // opt-in. Reads PlanningGates (the source of truth) rather than the retired
+    // 3-state PlanningMode, whose legacy key no longer has a writer. Otherwise
+    // fall back to the gentle policy (auto-start when active, prompt when away).
+    if PlanningGates.hourlyEnabled {
         return AlwaysPromptBlockStartPolicy()
     }
     return GentleBlockStartPolicy()
