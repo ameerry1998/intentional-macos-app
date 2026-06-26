@@ -2,7 +2,7 @@
 feature: HourlyCommitmentLoop
 status: wip
 owner: Intentional Mac
-last_verified: 2026-06-23
+last_verified: 2026-06-25
 files:
   - Intentional/PlanningMode.swift
   - Intentional/CommitChipsBuilder.swift
@@ -36,6 +36,16 @@ Instead of one daily "plan your whole day" gate, **Plan on the Fly** throws a fu
 - **Anti-gaming earn grace:** the spec's ~2-min active-time grace before a commit starts earning is not implemented; earning uses the existing focus→minutes path.
 
 Spec: `docs/superpowers/specs/2026-06-21-hourly-commitment-loop-design.md` (§8 D5–D15 authoritative). Plan: `docs/superpowers/plans/2026-06-22-hourly-commitment-loop-s4-mvp.md`.
+
+---
+
+## ⚠️ Known issues / open critiques (2026-06-25 dogfood) — NEXT WORK
+
+Full context + suggested order in `docs/handoff-hourly-commitment-loop-2026-06-25.md`. Three live-dogfood critiques:
+
+1. **Daily gate is unclickable + daily/hourly should be independently toggleable.** The legacy "Plan My Day / Quick session / Snooze" daily overlay doesn't respond to clicks / won't dismiss (likely the same keyboard/click-focus class as the C `KeyableBorderlessWindow` fix, or it's the OLD production build). The user wants to enable a daily prompt AND an hourly prompt (one or both), not a single mutually-exclusive mode.
+2. **The "What's the next hour for?" picker shows EVERY weekly goal ever set — a regression from Fix B.** `CommitChipsBuilder` dropped the week filter entirely. Correct behavior: show only the **current week's** goals; **archive/delete weekly goals at week end** (lifecycle that doesn't exist); show a **clear empty state** when there are none; dedupe + hide junk/test goals. **Fix this first.**
+3. **No duration selector** — the wall hardcodes 60 min. Add a 15 / 30 / 60 picker (spec D3, deferred) and thread it through `startCommittedHour → activate(scheduledEndAt:)`.
 
 ---
 
