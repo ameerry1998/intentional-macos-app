@@ -1,67 +1,20 @@
 // Intentional/PlanningMode.swift
 //
-// Hourly-Commitment-Loop (Group A, 2026-06-22). Replaces the binary
-// "Force morning planning" toggle with a 3-state preference:
+// Hourly-Commitment-Loop. The LIVE planning model is `PlanningGates` (two
+// independent daily/hourly switches) + `PlanlessGateComposition`, both below.
 //
-//   • off          — no morning gate at all
-//   • planAhead    — the legacy day-coverage gate (≥70% of waking hours planned)
-//   • planOnTheFly  — commit-by-the-hour: the wall fires whenever you're out of
-//                    session and not currently reprieved (gate reshape lands in a
-//                    later group; this file only owns the preference + reprieve).
-//
-// Back-compat: existing installs only have the legacy Bool
-// `forceMorningPlanningEnabled`. `current()` maps it the first time, until the
-// user picks an explicit mode (which writes `planningMode`). We deliberately do
-// NOT register a UserDefaults default for `planningMode` — a registered default
-// would make `object(forKey:)` non-nil and skip the legacy mapping below.
+// This `PlanningMode` enum is RETIRED as a user-facing preference (C1, 2026-06-26):
+// nothing calls `current()`/`set()` anymore. It is retained ONLY as
+//   (a) the parameter type of `PlanlessGateLogic.planOnTheFlyWallShouldFire`, and
+//   (b) the documented set of legacy `planningMode` string values that
+//       `PlanningGates.seedFromLegacy` migrates from.
+// Do NOT reintroduce reads of it for gate decisions — use `PlanningGates`.
 import Foundation
 
 enum PlanningMode: String, Codable {
     case off
     case planAhead
     case planOnTheFly
-
-    private static let key = "planningMode"
-    private static let legacyBoolKey = "forceMorningPlanningEnabled"
-
-    /// Strictness ordering. Higher rank = stricter; `.off` is the loosest
-    /// (the gate is disabled). This is the single source of truth for how the
-    /// three modes are ordered — keep any UI / JS gate in sync with it rather
-    /// than re-encoding the ordering.
-    var strictnessRank: Int {
-        switch self {
-        case .off: return 0
-        case .planAhead: return 1
-        case .planOnTheFly: return 2
-        }
-    }
-
-    /// Loosening = moving toward `.off` (a lower strictness rank). Used to decide
-    /// whether a mode change is partner-gated under Strict Mode.
-    static func isLoosening(from current: PlanningMode, to next: PlanningMode) -> Bool {
-        next.strictnessRank < current.strictnessRank
-    }
-
-    /// Production accessor.
-    static func current() -> PlanningMode { current(defaults: .standard) }
-
-    /// Injectable for the standalone test harness.
-    static func current(defaults: UserDefaults) -> PlanningMode {
-        if let raw = defaults.string(forKey: key), let mode = PlanningMode(rawValue: raw) {
-            return mode
-        }
-        // No explicit planningMode yet → map the legacy Bool.
-        // Absent OR true  → planOnTheFly (the default posture).
-        // Explicit false  → off.
-        if defaults.object(forKey: legacyBoolKey) == nil { return .planOnTheFly }
-        return defaults.bool(forKey: legacyBoolKey) ? .planOnTheFly : .off
-    }
-
-    static func set(_ mode: PlanningMode) { set(mode, defaults: .standard) }
-
-    static func set(_ mode: PlanningMode, defaults: UserDefaults) {
-        defaults.set(mode.rawValue, forKey: key)
-    }
 }
 
 /// "I'll plan later" reprieve — a short, capped escape valve from the planless

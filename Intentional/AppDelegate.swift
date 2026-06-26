@@ -412,14 +412,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // Free-time nag and the session-start intent prompt are OFF until
             // the user deliberately enables them.
             "planFirstPromptEnabled": false,
-            // Morning Planning Gate (2026-06-18): full-screen plan-your-day takeover
-            // on first use after wake; browsers stay locked until a substantive day
-            // plan is committed. Default ON. Group A (2026-06-22) layered the 3-state
-            // PlanningMode on top: we intentionally do NOT register a `planningMode`
-            // default here — a registered default would make object(forKey:) non-nil
-            // and skip PlanningMode.current()'s legacy-Bool back-compat mapping, so
-            // existing installs would lose their saved on/off choice. current() owns
-            // the fallback; this legacy key is its back-compat source.
+            // Morning Planning Gate legacy key. The live model is the two
+            // `PlanningGates` switches (C1, 2026-06-26); this Bool now survives ONLY
+            // as the one-shot migration source `PlanningGates.seedFromLegacy` reads.
+            // Default ON so a fresh install seeds to (daily off, hourly on) — the
+            // historical default posture. We still do NOT register a `planningMode`
+            // default: a registered value would make `string(forKey:)` non-nil and
+            // make seedFromLegacy migrate a phantom mode instead of this Bool.
             "forceMorningPlanningEnabled": true,
             "sessionStartPromptEnabled": false,
             // Coach suppression gate (C5 safety rail, 2026-06-12): mute valve +

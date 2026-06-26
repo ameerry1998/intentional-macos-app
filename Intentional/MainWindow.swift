@@ -630,21 +630,6 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                 appDelegate?.postLog("📋 SAVE_PLAN_FIRST_PROMPT: enabled=\(enabled)")
             }
 
-        case "SAVE_FORCE_MORNING_PLANNING":
-            // Toggle the Morning Planning Gate (FocusMonitor.morningGateEnabled reads
-            // `forceMorningPlanningEnabled`). Disabling is a loosening action — under
-            // Strict Mode it's partner-gated (same window as block-rule loosening).
-            if let enabled = body["enabled"] as? Bool {
-                if !enabled && forceMorningPlanningLockEngaged() {
-                    appDelegate?.postLog("🔒 SAVE_FORCE_MORNING_PLANNING(off) refused — strict, no unlock window")
-                    callJS("typeof showToast === 'function' && showToast('Strict Mode — turning off morning planning needs a partner code', 'error')")
-                    callJS("var t=document.getElementById('force-morning-planning-toggle'); if(t) t.checked=true;")
-                    return
-                }
-                UserDefaults.standard.set(enabled, forKey: "forceMorningPlanningEnabled")
-                appDelegate?.postLog("☀️ SAVE_FORCE_MORNING_PLANNING: enabled=\(enabled)")
-            }
-
         case "SAVE_DAILY_GATE":
             applyPlanningGateChange(setDaily: (body["enabled"] as? Bool) ?? false)
         case "SAVE_HOURLY_GATE":
@@ -1200,12 +1185,8 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         result["theme"] = (savedSettings["theme"] as? String) ?? "iridescent"
         result["strictModeEnabled"] = UserDefaults.standard.bool(forKey: "strictModeEnabled")
         result["planFirstPromptEnabled"] = UserDefaults.standard.bool(forKey: "planFirstPromptEnabled")
-        result["forceMorningPlanningEnabled"] = UserDefaults.standard.bool(forKey: "forceMorningPlanningEnabled")
         result["dailyGateEnabled"] = PlanningGates.dailyEnabled
         result["hourlyGateEnabled"] = PlanningGates.hourlyEnabled
-        // Back-compat alias (one release): derive the legacy 3-state from the gates.
-        result["planningMode"] = PlanningGates.hourlyEnabled ? "planOnTheFly"
-            : (PlanningGates.dailyEnabled ? "planAhead" : "off")
         // Calm-Down D2: global strictness dial. ScheduleManager reconciles this
         // on launch; "gentle" is the fresh-install default.
         result["strictnessLevel"] = UserDefaults.standard.string(forKey: "strictnessLevel") ?? "gentle"

@@ -120,7 +120,7 @@ sequenceDiagram
 | `Intentional/AppDelegate.swift` | +commit/timers | `startCommittedHour`, `armSessionExpiryTimers`/`endCommittedSession`/`startKeepGoingExtension`, `planLaterReprieve` store, boot-reconcile re-arm |
 | `Intentional/DeepWorkTimerController.swift` | +extend UI | Count-down pill; `TimerExtendData` + "Keep going +30" button in the `.timer` body; `updateEndsAt` |
 | `Intentional/BlockStartPolicy.swift` | ~100 | D6 `AlwaysPromptBlockStartPolicy` — scheduled blocks prompt (never auto-start) when `PlanningGates.hourlyEnabled` |
-| `Intentional/MainWindow.swift` | bridge | `SAVE_DAILY_GATE` / `SAVE_HOURLY_GATE` → `applyPlanningGateChange` (strict-gated loosen via `forceMorningPlanningLockEngaged`); settings echo of both booleans + derived `planningMode` alias |
+| `Intentional/MainWindow.swift` | bridge | `SAVE_DAILY_GATE` / `SAVE_HOURLY_GATE` → `applyPlanningGateChange` (strict-gated loosen via `forceMorningPlanningLockEngaged`); settings echo of `dailyGateEnabled` / `hourlyGateEnabled` |
 | `Intentional/dashboard.html` | settings | Two toggle switches (`daily-gate-toggle` / `hourly-gate-toggle`) + `hydratePlanningGates` receiver + per-switch JS strict gate |
 
 ## Key functions
@@ -144,7 +144,7 @@ sequenceDiagram
 |-----|-------|---------|-------|
 | `dailyGateEnabled` / `hourlyGateEnabled` | UserDefaults (Mac) | (seeded once from legacy) | The two independent gate switches (`PlanningGates`). Seeded once on first read from `planningMode`/`forceMorningPlanningEnabled`, then they own the state |
 | `planningGatesMigratedV1` | UserDefaults (Mac) | unset → `true` after seed | One-shot migration receipt; guards `migrateIfNeeded` so user edits aren't re-seeded |
-| `planningMode` | UserDefaults (Mac) | (legacy, no live writer) | Retired 3-state value. Still read once by `PlanningGates.seedFromLegacy`; emitted to the dashboard as a derived back-compat alias for one release. No code writes it anymore |
+| `planningMode` | UserDefaults (Mac) | (legacy, no writer) | Retired 3-state value. Read once by `PlanningGates.seedFromLegacy` as a migration source; no longer written or emitted to the dashboard |
 | `committedHourDurationMinutes` | UserDefaults (Mac) | `60` (when unset) | Remembered duration-picker choice (15/30/60) |
 | `forceMorningPlanningEnabled` | UserDefaults (Mac) | `true` | Legacy Bool; only read for back-compat seeding when `planningMode` is absent |
 | `planLaterReprieveUntilEpoch` / `planLaterReprieveDay` / `planLaterReprieveCount` | UserDefaults (Mac) | unset / `0` | Reprieve window end, local day, count-used-today |
