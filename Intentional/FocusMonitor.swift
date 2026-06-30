@@ -4723,25 +4723,6 @@ class FocusMonitor {
         appDelegate?.postLog("💬 'Plan My Day' — opening dashboard")
     }
 
-    /// Handle "Plan My Day" from noPlan pill card.
-    private func handleNoPlanPlanDay() {
-        deepWorkTimerController?.dismiss()
-        appDelegate?.showDashboardPage("today")
-        isCurrentlyIrrelevant = false
-        appDelegate?.postLog("💬 noPlan pill: opening dashboard")
-    }
-
-    /// Handle "Schedule Now" from gap pill card — open dashboard with new block prefilled.
-    private func handleScheduleNow() {
-        deepWorkTimerController?.dismiss()
-        appDelegate?.showMainWindow()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            self?.appDelegate?.mainWindowController?.openScheduleWithNewBlock()
-        }
-        isCurrentlyIrrelevant = false
-        appDelegate?.postLog("💬 noPlan pill: 'Schedule Now' — opening dashboard with new block")
-    }
-
     /// Handle "Snooze 30 min" from noPlan pill card.
     private func handleNoPlanSnooze() {
         deepWorkTimerController?.dismiss()
@@ -4751,26 +4732,6 @@ class FocusMonitor {
             noPlanSnoozeUntil = Date().addingTimeInterval(30 * 60)
         }
         appDelegate?.postLog("💬 noPlan pill: 'Snooze 30 min' — accepted: \(accepted)")
-    }
-
-    /// Handle quick block creation from noPlan pill card.
-    private func handleQuickBlockFromPill(type: ScheduleManager.BlockType, duration: Int) {
-        let title: String
-        switch type {
-        case .deepWork: title = "Deep Focus"
-        case .focusHours: title = "Focus"
-        }
-        deepWorkTimerController?.dismiss()
-        // Spec 2: .freeTime removed; isFree always false for explicit quick blocks.
-        handleStartQuickBlock(title: title, durationMinutes: duration, isFree: false, blockType: type)
-    }
-
-    /// Handle minimize (−) from gap/doneForDay pill card — hide to dock + snooze 30 min.
-    private func handleNoPlanDismiss() {
-        deepWorkTimerController?.minimize()
-        noPlanSnoozeUntil = Date().addingTimeInterval(30 * 60)
-        isCurrentlyIrrelevant = false
-        appDelegate?.postLog("💬 noPlan pill: minimized to dock — snoozed 30 min")
     }
 
     /// Handle quick block creation from the unplanned overlay.
