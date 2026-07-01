@@ -14,8 +14,8 @@ class ScheduleManager {
         case deepWork = "deepWork"
         case focusHours = "focusHours"
         // Spec 2: .freeTime removed — represented by absence of a block.
-        // Decoding of legacy "freeTime" rows is handled in FocusBlock.init(from:) by
-        // mapping it to .focusHours (which then displays/enforces accordingly).
+        // Legacy "freeTime" rows are DROPPED on decode by FocusBlock.Skippable
+        // (they become absence-of-block, not a real focus block — see D2).
     }
 
     struct FocusBlock: Codable, Equatable {
@@ -92,13 +92,13 @@ class ScheduleManager {
             endHour = try container.decode(Int.self, forKey: .endHour)
             endMinute = try container.decode(Int.self, forKey: .endMinute)
             // Migration: try blockType first, fall back to isFree.
-            // Spec 2: .freeTime is removed — old "freeTime" rows decode as .focusHours.
+            // Spec 2 / D2: legacy "freeTime" rows are DROPPED at the array level by
+            // FocusBlock.Skippable (free time = absence of a block), so they normally
+            // never reach this initializer. This branch is a defensive fallback only:
+            // `BlockType(rawValue: "freeTime")` is nil → maps to .focusHours if one ever
+            // slips through a non-array decode path.
             if let raw = try? container.decode(String.self, forKey: .blockType) {
-                if raw == "freeTime" {
-                    blockType = .focusHours  // legacy mapping
-                } else {
-                    blockType = BlockType(rawValue: raw) ?? .focusHours
-                }
+                blockType = BlockType(rawValue: raw) ?? .focusHours
             } else if let bt = try? container.decode(BlockType.self, forKey: .blockType) {
                 blockType = bt
             } else if let free = try? container.decode(Bool.self, forKey: .isFree) {
@@ -115,6 +115,31 @@ class ScheduleManager {
             date = (try? container.decodeIfPresent(String.self, forKey: .date)) ?? ""
             let decodedDays = (try? container.decodeIfPresent([Int].self, forKey: .activeDays)) ?? nil
             activeDays = (decodedDays?.isEmpty == false ? decodedDays! : [1, 2, 3, 4, 5, 6, 7])
+        }
+
+        /// Spec 2 / D2 (2026-06-25): array-decode wrapper that DROPS legacy free-time
+        /// rows so they decode to the *absence of a block*, not a real focus block.
+        /// Spec 2 removed `.freeTime` ("free time = absence of a block"), but persisted
+        /// JSON may still carry `blockType:"freeTime"` (the old Lunch auto-blocks) or the
+        /// even older `isFree:true` / no-blockType encoding. Neither must materialize as
+        /// a `.focusHours` block — that would re-enforce a "Break" (the bug this fixes:
+        /// old free blocks running a session + tab-sweep). A per-element `init(from:)`
+        /// cannot skip itself, so both `[FocusBlock]` decode sites decode `[Skippable]`
+        /// and `compactMap { $0.block }`. Genuine decode errors still propagate — only
+        /// free-time rows are dropped.
+        fileprivate struct Skippable: Decodable {
+            let block: FocusBlock?
+            private enum K: String, CodingKey { case blockType, isFree }
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: K.self)
+                let rawType = try? c.decode(String.self, forKey: .blockType)
+                let isFree = (try? c.decode(Bool.self, forKey: .isFree)) ?? false
+                if rawType == "freeTime" || (rawType == nil && isFree) {
+                    block = nil            // free time = absence of a block → drop it
+                } else {
+                    block = try FocusBlock(from: decoder)
+                }
+            }
         }
 
         func encode(to encoder: Encoder) throws {
@@ -166,7 +191,8 @@ class ScheduleManager {
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             self.date = try c.decode(String.self, forKey: .date)
-            self.blocks = try c.decode([FocusBlock].self, forKey: .blocks)
+            // Spec 2 / D2: drop legacy free-time rows (absence of a block) on decode.
+            self.blocks = try c.decode([FocusBlock.Skippable].self, forKey: .blocks).compactMap { $0.block }
             if let items = try? c.decode([String].self, forKey: .dayItems) {
                 self.dayItems = items
             } else if let goals = try? c.decode([String].self, forKey: .goals) {
@@ -887,7 +913,8 @@ class ScheduleManager {
         guard FileManager.default.fileExists(atPath: futureBlocksFileURL.path) else { return [] }
         do {
             let data = try Data(contentsOf: futureBlocksFileURL)
-            return try JSONDecoder().decode([FocusBlock].self, from: data)
+            // Spec 2 / D2: drop legacy free-time rows (absence of a block) on decode.
+            return try JSONDecoder().decode([FocusBlock.Skippable].self, from: data).compactMap { $0.block }
         } catch {
             appDelegate?.postLog("⚠️ ScheduleManager: failed to load future blocks: \(error)")
             return []

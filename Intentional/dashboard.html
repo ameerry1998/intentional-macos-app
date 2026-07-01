@@ -5240,7 +5240,6 @@ body.theme-effects-warm::after {
       <div class="focus-calendar-header-right" id="calendar-add-buttons">
         <button class="btn-small" onclick="onPlanMyDay()" style="background:var(--accent-primary);color:#fff;border-color:var(--accent-primary);">&#x2726; Plan my day</button>
         <button class="btn-small" onclick="addFocusBlock('focusHours')" style="background:rgba(var(--accent-primary-rgb),0.1);color:var(--accent-primary);">+ Focus time</button>
-        <button class="btn-small btn-small-free" onclick="addFocusBlock('freeTime')">+ Free Time</button>
         <button onclick="navigateToScheduleSettings()" title="Schedule settings" style="background:none;border:none;color:rgba(255,255,255,0.4);font-size:16px;cursor:pointer;padding:2px 6px;margin-left:2px;">&#x2026;</button>
       </div>
     </div>
@@ -12004,14 +12003,9 @@ function autoGenerateBlocks() {
   var activeGoals = focusState.goals.filter(function(g) { return g; });
 
   activeGoals.forEach(function(goal) {
-    // Insert lunch break before this goal if it would overlap noon
+    // Spec 2 (D2): leave the lunch window as a GAP (absence of a block), not a
+    // freeTime "Break" block. Advance past the hour so goals resume after lunch.
     if (!lunchInserted && startMin + 90 > lunchStart && startMin < lunchEnd) {
-      focusState.blocks.push({
-        id: generateFocusUUID(), title: 'Lunch',
-        startHour: Math.floor(startMin / 60), startMinute: startMin % 60,
-        endHour: Math.floor((startMin + 60) / 60), endMinute: (startMin + 60) % 60,
-        blockType: 'freeTime', isFree: true, ignoreProfile: false
-      });
       startMin = startMin + 60 + 15;
       lunchInserted = true;
     }
@@ -12025,15 +12019,8 @@ function autoGenerateBlocks() {
     startMin = endMin + 15;
   });
 
-  // Add lunch at end if it wasn't inserted mid-schedule
-  if (!lunchInserted && activeGoals.length > 0) {
-    focusState.blocks.push({
-      id: generateFocusUUID(), title: 'Lunch',
-      startHour: Math.floor(startMin / 60), startMinute: startMin % 60,
-      endHour: Math.floor((startMin + 60) / 60), endMinute: (startMin + 60) % 60,
-      blockType: 'freeTime', isFree: true, ignoreProfile: false
-    });
-  }
+  // Spec 2 (D2): no trailing "Lunch" freeTime block — free time is the absence of a
+  // block, so the post-schedule remainder of the day is simply left as a gap.
 }
 
 function generateFocusUUID() {
@@ -12877,31 +12864,26 @@ function addFocusBlock(blockType) {
     return;
   }
 
-  var defaultTitle = blockType === 'freeTime' ? 'Break' : '';
+  // Spec 2 (D2): only work blocks ('focusHours' / 'deepWork') are created here.
+  // Free time is the ABSENCE of a block — there is no freeTime creation path anymore.
   // Spec 2: payload includes intention_id (null until bound via picker) + intensity (mirrors blockType).
   var newBlock = {
     id: generateFocusUUID(),
-    title: defaultTitle,
+    title: '',
     description: '',
     startHour: Math.floor(startMin / 60), startMinute: startMin % 60,
     endHour: Math.floor(endMin / 60), endMinute: endMin % 60,
     blockType: blockType,
-    isFree: blockType === 'freeTime',
+    isFree: false,
     ignoreProfile: false,
     intention_id: null,                                          // Spec 2
     intensity: blockType === 'deepWork' ? 'deepWork' : 'focusHours' // Spec 2
   };
   focusState.blocks.push(newBlock);
-  if (blockType === 'freeTime') {
-    // Free time gets default "Break" title — save immediately
-    markFocusDirty();
-    renderCalendarBlocks();
-  } else {
-    // Work blocks: draft until user fills in title and clicks Done
-    renderCalendarBlocks();
-    openBlockEditor(newBlock.id, { clientY: 300, clientX: 500 });
-    focusState.draftBlockId = newBlock.id;
-  }
+  // Work blocks: draft until user fills in title and clicks Done
+  renderCalendarBlocks();
+  openBlockEditor(newBlock.id, { clientY: 300, clientX: 500 });
+  focusState.draftBlockId = newBlock.id;
 }
 
 function openNewBlockDraft() {
