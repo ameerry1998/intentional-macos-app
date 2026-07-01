@@ -1355,8 +1355,9 @@ struct DeepWorkTimerView: View {
                 startPromptBody
             case .noPlan:
                 // Dead pill noPlan card removed (D5). `.noPlan` mode is never
-                // set anymore (its setter was deleted); the case is kept only
-                // because the live `maybeShowNoPlanPill` guard references it.
+                // set anymore (its setter was deleted) and nothing reads it now
+                // that the plan-first prompt is gone (D1); the case survives only
+                // to keep this switch exhaustive.
                 EmptyView()
             case .bedtimeWindDown:
                 bedtimeWindDownBody

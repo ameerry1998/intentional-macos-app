@@ -409,9 +409,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // disabled until the user toggles it once. register(defaults:) fixes that.
         UserDefaults.standard.register(defaults: [
             // Calm-down pass (2026-06-10, D1/D6/D7): minimal opt-in posture.
-            // Free-time nag and the session-start intent prompt are OFF until
-            // the user deliberately enables them.
-            "planFirstPromptEnabled": false,
+            // The session-start intent prompt is OFF until the user
+            // deliberately enables it.
             // Morning Planning Gate legacy key. The live model is the two
             // `PlanningGates` switches (C1, 2026-06-26); this Bool now survives ONLY
             // as the one-shot migration source `PlanningGates.seedFromLegacy` reads.

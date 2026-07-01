@@ -622,14 +622,6 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                 UserDefaults.standard.set(planIndex, forKey: "defaultIfThenPlan")
             }
 
-        case "SAVE_PLAN_FIRST_PROMPT":
-            // Toggle the plan-first prompt feature (FocusMonitor.maybeShowNoPlanPill
-            // reads this on every evaluateApp tick).
-            if let enabled = body["enabled"] as? Bool {
-                UserDefaults.standard.set(enabled, forKey: "planFirstPromptEnabled")
-                appDelegate?.postLog("📋 SAVE_PLAN_FIRST_PROMPT: enabled=\(enabled)")
-            }
-
         case "SAVE_DAILY_GATE":
             applyPlanningGateChange(setDaily: (body["enabled"] as? Bool) ?? false)
         case "SAVE_HOURLY_GATE":
@@ -1184,7 +1176,6 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         result["soundTone"] = (savedSettings["soundTone"] as? String) ?? "Glass"
         result["theme"] = (savedSettings["theme"] as? String) ?? "iridescent"
         result["strictModeEnabled"] = UserDefaults.standard.bool(forKey: "strictModeEnabled")
-        result["planFirstPromptEnabled"] = UserDefaults.standard.bool(forKey: "planFirstPromptEnabled")
         result["dailyGateEnabled"] = PlanningGates.dailyEnabled
         result["hourlyGateEnabled"] = PlanningGates.hourlyEnabled
         // Calm-Down D2: global strictness dial. ScheduleManager reconciles this

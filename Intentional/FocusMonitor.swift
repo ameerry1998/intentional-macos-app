@@ -464,7 +464,6 @@ class FocusMonitor {
     private var currentTargetKey: String = ""    // Key for counting (bundle ID or hostname)
     private var isCurrentlyIrrelevant = false
     private var isOnBreak = false
-    private var currentOverlayIsNoPlan = false   // Whether the current overlay is for noPlan/unplanned
 
     // Overlay trigger tracking (Why? / approve / mark-wrong affordances)
     /// Full assessment entry that triggered the currently-visible blocking overlay.
@@ -716,8 +715,6 @@ class FocusMonitor {
     static let graceDurationSeconds: TimeInterval = 30.0
     /// Shorter grace for revisits (already warned once this block)
     static let revisitGraceDurationSeconds: TimeInterval = 15.0
-    /// Grace duration for unplanned/noPlan time (short — prompt to plan quickly)
-    static let unplannedGraceDurationSeconds: TimeInterval = 5.0
 
     /// Captures all overlay details so the grace timer can show it later.
     private struct PendingOverlayInfo {
@@ -727,7 +724,6 @@ class FocusMonitor {
         let reason: String
         let isRevisit: Bool
         let focusDurationMinutes: Int
-        let isNoPlan: Bool
         let confidence: Int
     }
 
@@ -2048,11 +2044,10 @@ class FocusMonitor {
         // gate. The unplanned-bypass behavior is preserved by definition: with
         // no schedule block and no active session, FocusModeController is .off.)
         if focusModeController?.isOn != true {
-            // Focus Mode off — if the user has the plan-first prompt enabled and
-            // currently has no block scheduled, show the noPlan pill. Restores
-            // the trigger that was wired before the April 2026 TimeState
-            // consolidation (see the long-standing TODO that used to live here).
-            maybeShowNoPlanPill(currentApp: app)
+            // Focus Mode off — browsing is allowed freely. The "you're not in a
+            // session" wall is owned exclusively by PlanlessGateOverlay
+            // (showPlanlessGate), driven by checkPlanlessEscalation on its own
+            // cadence — not from this per-app tick.
             debugLog("👁️ EXIT: focus mode not on (state=\(focusModeController?.state.rawValue ?? "nil")) — browsing allowed freely")
             handleRelevantContent()
             stopBrowserPolling()
@@ -2172,7 +2167,7 @@ class FocusMonitor {
                 let intention = scheduleManager?.currentBlock?.title ?? ""
                 let focusDuration = computeFocusDurationMinutes()
                 showOverlay(intention: intention, reason: "Project block list",
-                           focusDurationMinutes: focusDuration, isNoPlan: false, displayName: appName)
+                           focusDurationMinutes: focusDuration, displayName: appName)
             }
             return
         case .block(let blockSource):
@@ -2212,7 +2207,7 @@ class FocusMonitor {
             let focusDuration = computeFocusDurationMinutes()
             if blockType == .deepWork && isEnforcementEnabled(.blockingOverlay) {
                 showOverlay(intention: intention, reason: reason,
-                           focusDurationMinutes: focusDuration, isNoPlan: false, displayName: appName)
+                           focusDurationMinutes: focusDuration, displayName: appName)
             } else if isEnforcementEnabled(.nudge) {
                 showNudgeForContent(intention: intention, displayName: appName, escalated: false)
             }
@@ -3705,7 +3700,6 @@ class FocusMonitor {
                 reason: reason,
                 isRevisit: alreadyWarned,
                 focusDurationMinutes: focusDuration,
-                isNoPlan: false,
                 confidence: confidence
             )
 
@@ -3747,7 +3741,6 @@ class FocusMonitor {
                 showOverlay(intention: intention,
                            reason: reason.isEmpty ? "Not related to your task" : reason,
                            focusDurationMinutes: focusDuration,
-                           isNoPlan: false,
                            displayName: displayName)
                 return
             }
@@ -3887,7 +3880,6 @@ class FocusMonitor {
                 showOverlay(intention: intention,
                            reason: reason.isEmpty ? "Not related to your task" : reason,
                            focusDurationMinutes: focusDuration,
-                           isNoPlan: false,
                            displayName: displayName)
                 return
             }
@@ -4015,15 +4007,14 @@ class FocusMonitor {
             intention: "Active block rule",
             reason: "App blocked by rule",
             focusDurationMinutes: 0,
-            isNoPlan: false,
             displayName: appName
         )
     }
 
     /// Morning planning gate: every web browser is blocked until the user
     /// commits a substantive day plan. Mirrors handleStandaloneBlockedApp but
-    /// with plan-your-day copy; isNoPlan:true routes the overlay CTA to open
-    /// Intentional (the planning surface).
+    /// routes the block to the unified planless wall (PlanlessGateOverlay via
+    /// showPlanlessGate) — the single "you're not in a session" surface.
     private func handleMorningGateBlockedBrowser(app: NSRunningApplication, bundleId bid: String) {
         let appName = app.localizedName ?? bid
         debugLog("☀️🛡 \(appName) blocked — morning plan not committed yet")
@@ -4045,13 +4036,9 @@ class FocusMonitor {
         currentTargetKey = bid
         isCurrentlyIrrelevant = true
         deepWorkTimerController?.update(isDistracted: true)
-        showOverlay(
-            intention: "Plan your day",
-            reason: "Browsers are locked until you plan your day.",
-            focusDurationMinutes: 0,
-            isNoPlan: true,
-            displayName: appName
-        )
+        // Unified planless wall. showPlanlessGate() de-dups via its own
+        // isShowing guard and renders the daily "plan your day" takeover.
+        showPlanlessGate()
     }
 
     // MARK: - R5: Allowance Spend Metering (out-of-session ⏳ targets)
@@ -4237,7 +4224,6 @@ class FocusMonitor {
             intention: "Allowance empty",
             reason: "Focus 30 min to earn \(earnExample) more",
             focusDurationMinutes: 0,
-            isNoPlan: false,
             displayName: appName
         )
     }
@@ -4473,7 +4459,6 @@ class FocusMonitor {
                     intention: intention,
                     reason: "Content not related to your deep work focus.",
                     focusDurationMinutes: focusDuration,
-                    isNoPlan: false,
                     displayName: currentTarget
                 )
             }
@@ -4493,27 +4478,15 @@ class FocusMonitor {
     // MARK: - Overlay Display
 
     /// Show a blocking native overlay (NSWindow) that covers the screen.
-    /// Used for Deep Work blocks (after nudge timeout) and noPlan/unplanned time.
+    /// In-session distraction wall: Deep Work blocks (after nudge timeout),
+    /// active-rule blocks, and allowance-exhausted apps. The "you're not in a
+    /// session" wall is a separate surface (PlanlessGateOverlay).
     private func showOverlay(intention: String, reason: String,
                              focusDurationMinutes: Int,
-                             isNoPlan: Bool = false,
                              displayName: String? = nil) {
-        appDelegate?.postLog("🌑 showOverlay called: intention=\"\(intention)\", isNoPlan=\(isNoPlan), displayName=\(displayName ?? "nil")")
+        appDelegate?.postLog("🌑 showOverlay called: intention=\"\(intention)\", displayName=\(displayName ?? "nil")")
         overlayController?.onBackToWork = { [weak self] in
-            if isNoPlan {
-                self?.handleOpenIntentional()
-            } else {
-                self?.handleOverlayAction(action: "back_to_work", reason: nil)
-            }
-        }
-        overlayController?.onSnooze = { [weak self] in
-            self?.handleSnooze()
-        }
-        overlayController?.onStartQuickBlock = { [weak self] (title: String, duration: Int, isFree: Bool) in
-            self?.handleStartQuickBlock(title: title, durationMinutes: duration, isFree: isFree)
-        }
-        overlayController?.onPlanDay = { [weak self] in
-            self?.handlePlanDay()
+            self?.handleOverlayAction(action: "back_to_work", reason: nil)
         }
         overlayController?.onApproveForBlock = { [weak self] in
             self?.approveCurrentOverlay()
@@ -4538,7 +4511,7 @@ class FocusMonitor {
         logAssessment(
             title: overlayName, appName: browserName.isEmpty ? overlayName : browserName,
             intention: intention, relevant: false, confidence: 0,
-            reason: isNoPlan ? "Blocking overlay (no plan)" : "Blocking overlay",
+            reason: "Blocking overlay",
             action: "blocked", isEvent: true
         )
 
@@ -4563,14 +4536,11 @@ class FocusMonitor {
         }
         overlayTriggerURL = triggerURL
 
-        let canSnooze30 = (scheduleManager?.snoozeCount == 0) && isNoPlan
         DispatchQueue.main.async { [weak self] in
             self?.overlayController?.showOverlay(
                 intention: intention,
                 reason: reason,
                 focusDurationMinutes: focusDurationMinutes,
-                isNoPlan: isNoPlan,
-                canSnooze: canSnooze30,
                 nextBlockTitle: nextBlockTitle,
                 nextBlockTime: nextBlockTime,
                 minutesUntilNextBlock: minutesUntilNext,
@@ -4582,84 +4552,6 @@ class FocusMonitor {
                 trace: triggerTrace
             )
         }
-    }
-
-    /// Plan-first prompt: when Focus Mode is off AND no block is current AND the user has
-    /// the planFirstPrompt setting enabled, show the full-screen noPlan overlay so the user
-    /// is FORCED to plan / start a block / snooze (this is the aggressive version the user
-    /// remembered — covers the screen, doesn't politely sit in the corner). Restores the
-    /// trigger that lived here before the April 2026 TimeState consolidation refactor.
-    ///
-    /// Cheap guard chain — bails out fast in the common steady-state cases so it's safe to
-    /// call from every evaluateApp tick.
-    private func maybeShowNoPlanPill(currentApp: NSRunningApplication) {
-        // User-controllable feature toggle. Default true; if the key is missing
-        // (fresh install) UserDefaults returns false, so we treat that as enabled too via the
-        // register call in AppDelegate.
-        guard UserDefaults.standard.bool(forKey: "planFirstPromptEnabled") else { return }
-
-        // Re-entrancy: overlay already showing — don't re-trigger.
-        if overlayController?.isShowing == true { return }
-        // Pill in noPlan mode is also a valid "already prompting" state.
-        if deepWorkTimerController?.viewModel?.mode == .noPlan { return }
-
-        // Don't pop the prompt while the user is INSIDE Intentional itself —
-        // they're already engaging with the planning surface.
-        let bid = currentApp.bundleIdentifier
-        if bid == "com.arayan.intentional" || bid == Bundle.main.bundleIdentifier { return }
-
-        // Don't pop during other overlay-driven flows.
-        if interventionController?.isShowing == true { return }
-        if awaitingRitual { return }
-
-        // Snooze respected — user asked for 30 min of quiet.
-        if let until = noPlanSnoozeUntil, Date() < until { return }
-
-        // Safety net — caller already gated on focusModeController.isOn != true, but defend
-        // against a future caller forgetting that contract.
-        if focusModeController?.isOn == true { return }
-
-        // The whole point of the prompt is "you don't have a block scheduled right now."
-        guard let manager = scheduleManager, manager.currentBlock == nil else { return }
-
-        // Compose a reason string for the overlay header. Mirror the CardState
-        // logic the deleted trigger used so the overlay can show context-aware copy:
-        //   no schedule today           → "No plan for today yet"
-        //   all blocks done + 9pm+      → "Day complete"
-        //   gap (mid-day, between)      → "No block scheduled right now"
-        let hasScheduleToday = (manager.todaySchedule?.blocks.isEmpty == false)
-        let remaining = manager.remainingBlocks()
-        let allDone = hasScheduleToday && remaining.isEmpty
-        let hour = Calendar.current.component(.hour, from: Date())
-        let reason: String
-        if !hasScheduleToday {
-            reason = "No plan for today yet"
-        } else if allDone && hour >= 21 {
-            reason = "Day complete"
-        } else {
-            reason = "No block scheduled right now"
-        }
-
-        appDelegate?.postLog("📋 Plan-first prompt: showing full-screen noPlan overlay (reason: \(reason))")
-        // Wire the overlay handlers — these mirror the existing button callbacks
-        // already used by the pill flow so the dashboard still gets opened, quick
-        // blocks still get created, snooze still respects the 30-min cap, etc.
-        overlayController?.onPlanDay = { [weak self] in self?.handlePlanDay() }
-        overlayController?.onStartQuickBlock = { [weak self] (title, duration, isFree) in
-            self?.handleStartQuickBlock(title: title, durationMinutes: duration, isFree: isFree)
-        }
-        overlayController?.onSnooze = { [weak self] in self?.handleNoPlanSnooze() }
-        overlayController?.onBackToWork = { [weak self] in self?.handleOpenIntentional() }
-
-        // Call into FocusMonitor.showOverlay so existing trace logging /
-        // logAssessment book-keeping continues to fire.
-        showOverlay(
-            intention: "",
-            reason: reason,
-            focusDurationMinutes: 0,
-            isNoPlan: true,
-            displayName: nil
-        )
     }
 
     /// Approve the currently-overlaid content for the current block (wires to RelevanceScorer).
@@ -4705,75 +4597,6 @@ class FocusMonitor {
         overlayController?.dismiss()
     }
 
-    /// Handle "Open Intentional" — open the main app window and dismiss overlay.
-    private func handleOpenIntentional() {
-        overlayController?.dismiss()
-        appDelegate?.showMainWindow()
-        stopLingerTimer()
-        isCurrentlyIrrelevant = false
-        appDelegate?.postLog("💬 'Open Intentional' — opening main window")
-    }
-
-    /// Handle "Plan My Day" — open the dashboard.
-    private func handlePlanDay() {
-        overlayController?.dismiss()
-        appDelegate?.showDashboardPage("today")
-        stopLingerTimer()
-        isCurrentlyIrrelevant = false
-        appDelegate?.postLog("💬 'Plan My Day' — opening dashboard")
-    }
-
-    /// Handle "Snooze 30 min" from noPlan pill card.
-    private func handleNoPlanSnooze() {
-        deepWorkTimerController?.dismiss()
-        let accepted = scheduleManager?.snooze() ?? false
-        isCurrentlyIrrelevant = false
-        if accepted {
-            noPlanSnoozeUntil = Date().addingTimeInterval(30 * 60)
-        }
-        appDelegate?.postLog("💬 noPlan pill: 'Snooze 30 min' — accepted: \(accepted)")
-    }
-
-    /// Handle quick block creation from the unplanned overlay.
-    private func handleStartQuickBlock(title: String, durationMinutes: Int, isFree: Bool, blockType: ScheduleManager.BlockType? = nil) {
-        let calendar = Calendar.current
-        let now = Date()
-        let startHour = calendar.component(.hour, from: now)
-        let startMinute = calendar.component(.minute, from: now)
-        let endDate = now.addingTimeInterval(TimeInterval(durationMinutes * 60))
-        let endHour = calendar.component(.hour, from: endDate)
-        let endMinute = calendar.component(.minute, from: endDate)
-
-        // Spec 2: .freeTime removed; isFree=true legacy callers map to .focusHours (no enforcement).
-        let resolvedBlockType: ScheduleManager.BlockType = blockType ?? .focusHours
-        _ = isFree  // unused now; retained in signature for legacy callers
-
-        let block = ScheduleManager.FocusBlock(
-            id: UUID().uuidString.lowercased(),
-            title: title,
-            description: "",
-            startHour: startHour,
-            startMinute: startMinute,
-            endHour: endHour,
-            endMinute: endMinute,
-            blockType: resolvedBlockType
-        )
-
-        scheduleManager?.addBlock(block)
-        overlayController?.dismiss()
-        isCurrentlyIrrelevant = false
-        appDelegate?.postLog("💬 Quick block created: \"\(title)\" (\(durationMinutes) min, type: \(resolvedBlockType.rawValue))")
-    }
-
-    /// Handle "Snooze for 30 min" — snooze via ScheduleManager and dismiss overlay.
-    private func handleSnooze() {
-        overlayController?.dismiss()
-        let accepted = scheduleManager?.snooze() ?? false
-        stopLingerTimer()
-        isCurrentlyIrrelevant = false
-        appDelegate?.postLog("💬 'Snooze for 30 min' — accepted: \(accepted)")
-    }
-
     // MARK: - Grace Period
 
     /// Start a grace period before showing the overlay.
@@ -4791,10 +4614,7 @@ class FocusMonitor {
 
         let duration: TimeInterval
         let isDeepWork = scheduleManager?.currentBlock?.blockType == .deepWork
-        if pending.isNoPlan {
-            // Unplanned/noPlan: short grace — prompt to plan quickly
-            duration = Self.unplannedGraceDurationSeconds
-        } else if isDeepWork {
+        if isDeepWork {
             // Deep Work native app: short 5s grace (aggressive enforcement)
             duration = Self.deepWorkNativeGraceSeconds
         } else if pending.isRevisit {
@@ -4816,8 +4636,8 @@ class FocusMonitor {
         debugLog("⏳ Grace period started: \(Int(duration))s for \(pending.displayName) (revisit: \(pending.isRevisit))")
     }
 
-    /// Grace timer fired — show overlay (Deep Work / noPlan) or nudge (Focus Hours).
-    /// Only fires for native apps and noPlan/unplanned (browser work blocks use cumulative tracking).
+    /// Grace timer fired — show overlay (Deep Work) or nudge (Focus Hours).
+    /// Only fires for native apps in-session (browser work blocks use cumulative tracking).
     private func graceTimerFired() {
         guard let pending = pendingOverlay else { return }
 
@@ -4830,13 +4650,7 @@ class FocusMonitor {
 
         let blockType = scheduleManager?.currentBlock?.blockType ?? .focusHours
 
-        // noPlan/unplanned always get overlay (regardless of block type)
-        if pending.isNoPlan {
-            logAssessment(title: pending.displayName, appName: currentAppName, intention: pending.intention,
-                         relevant: false, confidence: pending.confidence, reason: pending.reason, action: "overlay")
-            showOverlay(intention: pending.intention, reason: pending.reason,
-                       focusDurationMinutes: pending.focusDurationMinutes, isNoPlan: true, displayName: pending.displayName)
-        } else if blockType == .deepWork {
+        if blockType == .deepWork {
             // Deep Work native app: show full blocking overlay + start red shift
             if !(redShiftController?.isActive ?? false) && isEnforcementEnabled(.screenRedShift) {
                 redShiftController?.startRedShift(fromIntensity: vignetteRetriggerIntensity())
@@ -4850,7 +4664,7 @@ class FocusMonitor {
                 logAssessment(title: pending.displayName, appName: currentAppName, intention: pending.intention,
                              relevant: false, confidence: pending.confidence, reason: pending.reason, action: "blocked")
                 showOverlay(intention: pending.intention, reason: pending.reason,
-                           focusDurationMinutes: pending.focusDurationMinutes, isNoPlan: false, displayName: pending.displayName)
+                           focusDurationMinutes: pending.focusDurationMinutes, displayName: pending.displayName)
             } else if isEnforcementEnabled(.nudge) {
                 logAssessment(title: pending.displayName, appName: currentAppName, intention: pending.intention,
                              relevant: false, confidence: pending.confidence, reason: pending.reason, action: "nudge")
@@ -4868,7 +4682,6 @@ class FocusMonitor {
         // Update state
         currentTarget = pending.displayName
         currentTargetKey = pending.targetKey
-        currentOverlayIsNoPlan = pending.isNoPlan
         isCurrentlyIrrelevant = true
 
         // Clear pending
