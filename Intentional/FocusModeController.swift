@@ -273,6 +273,34 @@ final class FocusModeController {
         notify(old: old, new: state, period: period)
     }
 
+    /// D3 title-leak guard (2026-07-02): should the schedule callback's `.focus`
+    /// dispatch (re)start a session for this block?
+    ///
+    /// The synthetic backing block injected for an already-running session
+    /// (AppDelegate.injectSyntheticBlockForCurrentPeriod / applyFocusSession)
+    /// is enforcement plumbing ONLY — the session it backs is already live, so
+    /// (re)starting it adds nothing. Worse, re-activating it round-tripped its
+    /// fallback title ("Focus") into `period.intention` via activate()'s
+    /// idempotent metadata refresh — fabricating an intention the user never
+    /// declared (tripping FIX A's hasIntention → default blocklist re-applied
+    /// to a no-goal session) and leaking the synthetic 23:59/floor end into
+    /// `period.scheduledEndAt`. INVARIANT: a title-less session keeps
+    /// intention == nil end-to-end; "Focus" is a display-only pill fallback.
+    ///
+    /// A REAL schedule block (id differs from the injected one, or nothing is
+    /// injected) must still start/refresh normally — that's the legitimate
+    /// metadata-refresh path (e.g. a puck session picking up a real goal), so
+    /// a blanket "never refresh while live" would be wrong.
+    ///
+    /// Pure + static so the standalone swiftc harness
+    /// (IntentionalTests/FocusModeTitleLeakTests.swift) tests the real gate.
+    static func scheduleCallbackShouldStart(blockId: String,
+                                            injectedFocusBlockId: String?,
+                                            isSessionLive: Bool) -> Bool {
+        guard isSessionLive, let injectedId = injectedFocusBlockId else { return true }
+        return blockId != injectedId
+    }
+
     // MARK: - Planless-gate "have I planned today?" stamp
 
     /// Local yyyy-MM-dd of the last day a session/daily-focus/intention session

@@ -2993,6 +2993,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        // D3 title-leak fix (2026-07-02): the injected synthetic block backs an
+        // ALREADY-RUNNING session — it exists purely so enforcement paths that
+        // `guard let block = manager.currentBlock` have context. Re-activating
+        // it round-tripped its fallback title ("Focus") into period.intention
+        // (fabricating an intention for a title-less session → FIX A re-applied
+        // the default blocklist) and leaked the synthetic end into
+        // period.scheduledEndAt. The session already exists; there is nothing
+        // to start. Real schedule blocks (id ≠ injected) proceed normally.
+        guard FocusModeController.scheduleCallbackShouldStart(
+            blockId: block.id,
+            injectedFocusBlockId: scheduleManager?.injectedFocusBlock?.id,
+            isSessionLive: focusModeController?.state == .focus
+        ) else {
+            postLog("⏯️ Block start: \"\(block.title)\" is the synthetic backing block for the live session — skipping re-activation (intention stays as declared)")
+            return
+        }
+
         // Honor an explicit Skip this run: don't re-prompt the same block.
         if skippedScheduledBlockIds.contains(block.id) {
             postLog("⏯️ Block start: \"\(block.title)\" was skipped — not re-prompting")
