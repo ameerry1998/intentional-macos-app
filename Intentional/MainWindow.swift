@@ -617,6 +617,19 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                 handleSaveStrictModeLocks(locks)
             }
 
+        // A3+A4 (spec 2026-06-30): accountability mode + solo strict-off countdown
+        case "GET_ACCOUNTABILITY_MODE":
+            pushAccountabilityModeState()
+
+        case "SET_ACCOUNTABILITY_MODE":
+            handleSetAccountabilityMode(body)
+
+        case "REQUEST_STRICT_DISABLE":
+            handleRequestStrictDisable()
+
+        case "CANCEL_STRICT_DISABLE":
+            handleCancelStrictDisable()
+
         case "SAVE_IF_THEN_PLAN":
             if let planIndex = body["planIndex"] as? Int {
                 UserDefaults.standard.set(planIndex, forKey: "defaultIfThenPlan")
@@ -1802,7 +1815,7 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
             oldDaily: oldDaily, oldHourly: oldHourly, newDaily: newDaily, newHourly: newHourly)
         if loosening && forceMorningPlanningLockEngaged() {
             appDelegate?.postLog("🔒 planning gate loosening refused — strict, no unlock window")
-            callJS("typeof showToast === 'function' && showToast('Strict Mode — turning off a planning gate needs a partner code', 'error')")
+            callJS("typeof showToast === 'function' && showToast('\(MainWindow.strictLockedToastCopy(partnerCopy: "Strict Mode — turning off a planning gate needs a partner code"))', 'error')")
             callJS("if (typeof hydratePlanningGates === 'function') hydratePlanningGates(\(oldDaily), \(oldHourly));")
             return
         }
@@ -1811,9 +1824,18 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         appDelegate?.postLog("🗓️ planning gate set — daily=\(newDaily) hourly=\(newHourly)")
     }
 
+    /// A4 refusal copy: solo mode's key is the 24h countdown, so its refusal
+    /// toast points there; partner mode keeps each call site's existing copy
+    /// byte-for-byte.
+    static func strictLockedToastCopy(partnerCopy: String) -> String {
+        AccountabilityMode.current() == .solo
+            ? "Strict Mode is on — start the 24h unlock countdown in Accountability."
+            : partnerCopy
+    }
+
     private func refuseLockedRuleMutation(_ what: String) {
         appDelegate?.postLog("🔒 \(what) refused — Strict Mode locks Site & app blocks (no active unlock window)")
-        callJS("typeof showToast === 'function' && showToast('Strict Mode — loosening a block needs a partner code', 'error')")
+        callJS("typeof showToast === 'function' && showToast('\(MainWindow.strictLockedToastCopy(partnerCopy: "Strict Mode — loosening a block needs a partner code"))', 'error')")
     }
 
     /// Loosening test for the unified-rule store (mirrors dashboard.html's
@@ -1903,36 +1925,41 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         let enabled = body["enabled"] as? Bool ?? false
         appDelegate?.postLog("🔒 SAVE_STRICT_MODE: enabled=\(enabled)")
 
-        // Read current settings state
-        var consentStatus = "none"
-        var isUnlocked = false
-        if let data = try? Data(contentsOf: settingsFileURL),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            consentStatus = json["consentStatus"] as? String ?? "none"
-            if let unlockUntil = json["temporaryUnlockUntil"] as? String {
-                let formatter = ISO8601DateFormatter()
-                if let date = formatter.date(from: unlockUntil), date > Date() {
-                    isUnlocked = true
-                }
-            }
-        }
-
         if enabled {
-            // Enabling: require confirmed accountability partner
-            if consentStatus != "confirmed" {
-                callJS("window._strictModeResult && window._strictModeResult({ success: false, message: 'You need a confirmed accountability partner to enable this.' })")
-                appDelegate?.postLog("🔒 SAVE_STRICT_MODE: Rejected — no confirmed partner")
+            // Enabling (A4): requires a chosen accountability mode — solo is a
+            // valid key now (24h countdown), so the old confirmed-partner
+            // requirement is replaced by mode-chosen.
+            if AccountabilityMode.current() == nil {
+                callJS("window._strictModeResult && window._strictModeResult({ success: false, message: 'Choose your accountability mode first (Accountability tab).' })")
+                appDelegate?.postLog("🔒 SAVE_STRICT_MODE: Rejected — accountability mode unset")
                 return
             }
         } else {
-            // Disabling: ALWAYS requires an active unlock window (code from partner)
-            if !isUnlocked {
-                callJS("window._strictModeResult && window._strictModeResult({ success: false, message: 'Request a code from your partner to disable this.' })")
+            // Disabling: ALWAYS requires an active unlock window (code from
+            // partner). Solo mode has no windows — its only path is the 24h
+            // countdown (REQUEST_STRICT_DISABLE → expiry runs
+            // applyStrictModeState(false)), so a bare disable is refused with
+            // that hint.
+            if !hasActivePartnerUnlockWindow() {
+                let msg = AccountabilityMode.current() == .solo
+                    ? "Strict Mode is on — start the 24h unlock countdown in Accountability."
+                    : "Request a code from your partner to disable this."
+                callJS("window._strictModeResult && window._strictModeResult({ success: false, message: '\(msg)' })")
                 appDelegate?.postLog("🔒 SAVE_STRICT_MODE: Rejected — no unlock window")
                 return
             }
         }
 
+        applyStrictModeState(enabled)
+    }
+
+    /// The single verified strict-mode mutation path — writes UserDefaults +
+    /// settings JSON, syncs the daemon via `updateStrictMode()`, and echoes the
+    /// result to the dashboard. Both SAVE_STRICT_MODE (after its gates — the
+    /// partner-verify unlock window feeds that gate) and the solo 24h countdown
+    /// expiry (`AppDelegate.checkStrictOffCountdownExpiry`) run THIS path —
+    /// there is deliberately no second way to clear the daemon flag.
+    func applyStrictModeState(_ enabled: Bool) {
         // Save to UserDefaults (fallback) and settings file
         UserDefaults.standard.set(enabled, forKey: "strictModeEnabled")
         updateSettingsFile { settings in
@@ -1943,6 +1970,100 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         appDelegate?.updateStrictMode()
 
         callJS("window._strictModeResult && window._strictModeResult({ success: true, enabled: \(enabled) })")
+    }
+
+    // MARK: - Accountability Mode (A3+A4, spec 2026-06-30)
+
+    /// Local-mirror UserDefaults key for the solo strict-off countdown
+    /// (ISO8601 landing date). The backend row (`/strict_mode/disable_request`)
+    /// is authoritative when deployed; the mirror keeps the countdown working
+    /// pre-deploy and offline.
+    static let strictOffPendingKey = "strictOffPendingAt"
+
+    /// Pushes `{mode, strictOffPendingAt}` to the dashboard's
+    /// `_accountabilityModeResult` receiver (both nullable).
+    func pushAccountabilityModeState() {
+        let modeJS = AccountabilityMode.current().map { "'\($0.rawValue)'" } ?? "null"
+        let pendingJS = UserDefaults.standard.string(forKey: MainWindow.strictOffPendingKey)
+            .map { "'\($0)'" } ?? "null"
+        callJS("window._accountabilityModeResult && window._accountabilityModeResult({ mode: \(modeJS), strictOffPendingAt: \(pendingJS) })")
+    }
+
+    /// True when an active partner-unlock window exists — `temporaryUnlockUntil`
+    /// in the settings JSON, the SAME window every strict-gated loosening path
+    /// (blockRulesLockEngaged & family) checks.
+    private func hasActivePartnerUnlockWindow() -> Bool {
+        guard let data = try? Data(contentsOf: settingsFileURL),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let unlockUntil = json["temporaryUnlockUntil"] as? String,
+              let date = ISO8601DateFormatter().date(from: unlockUntil) else { return false }
+        return date > Date()
+    }
+
+    private func handleSetAccountabilityMode(_ body: [String: Any]) {
+        guard let raw = body["mode"] as? String,
+              let newMode = AccountabilityMode(rawValue: raw) else {
+            pushAccountabilityModeState()
+            return
+        }
+        let current = AccountabilityMode.current()
+        guard newMode != current else { pushAccountabilityModeState(); return }
+
+        // D5: partner → solo is the bypass direction — it needs the partner's
+        // code (an active unlock window), exactly like every other loosening.
+        if current == .partner && newMode == .solo && !hasActivePartnerUnlockWindow() {
+            appDelegate?.postLog("🔐 SET_ACCOUNTABILITY_MODE refused — partner→solo needs a partner unlock window")
+            pushAccountabilityModeState()
+            callJS("typeof showToast === 'function' && showToast('Ask your partner — switching to solo needs their code.', 'error')")
+            return
+        }
+
+        AccountabilityMode.set(newMode)
+        // Switching to partner (tightening) retires any running solo countdown —
+        // partner mode's key is the code, not the timer.
+        if newMode == .partner,
+           UserDefaults.standard.string(forKey: MainWindow.strictOffPendingKey) != nil {
+            UserDefaults.standard.removeObject(forKey: MainWindow.strictOffPendingKey)
+            Task { await appDelegate?.backendClient?.cancelStrictDisable() }
+        }
+        appDelegate?.postLog("🔐 SET_ACCOUNTABILITY_MODE: \(current?.rawValue ?? "unset") → \(newMode.rawValue)")
+        // Fire-and-forget backend sync (endpoints may not be deployed yet —
+        // the local mirror stays authoritative until they are).
+        Task { await appDelegate?.backendClient?.putAccountabilityMode(newMode.rawValue) }
+        pushAccountabilityModeState()
+    }
+
+    /// Solo strict-off: start the visible, cancellable 24h countdown. Backend
+    /// persists it when deployed; otherwise the local mirror carries it.
+    private func handleRequestStrictDisable() {
+        Task {
+            let backendDate = await appDelegate?.backendClient?.requestStrictDisable()
+            await MainActor.run {
+                var effective = backendDate ?? Date().addingTimeInterval(24 * 60 * 60)
+                // A re-request must not RESET a countdown that's already
+                // running — keep the earlier landing time.
+                if let existing = UserDefaults.standard.string(forKey: MainWindow.strictOffPendingKey),
+                   let d = ISO8601Tolerant.parse(existing), d > Date(), d < effective {
+                    effective = d
+                }
+                let iso = ISO8601DateFormatter().string(from: effective)
+                UserDefaults.standard.set(iso, forKey: MainWindow.strictOffPendingKey)
+                self.appDelegate?.postLog("⏳ REQUEST_STRICT_DISABLE — Strict Mode turns off at \(iso) (backend=\(backendDate != nil ? "persisted" : "unavailable — local mirror"))")
+                self.pushAccountabilityModeState()
+            }
+        }
+    }
+
+    /// "Keep Strict Mode on" — abort the pending solo strict-off countdown.
+    private func handleCancelStrictDisable() {
+        Task {
+            let ok = await appDelegate?.backendClient?.cancelStrictDisable() ?? false
+            await MainActor.run {
+                UserDefaults.standard.removeObject(forKey: MainWindow.strictOffPendingKey)
+                self.appDelegate?.postLog("⏳ CANCEL_STRICT_DISABLE — countdown cleared (backend=\(ok))")
+                self.pushAccountabilityModeState()
+            }
+        }
     }
 
     // MARK: - Intentional Mode

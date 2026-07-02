@@ -640,6 +640,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     let pushed = await self?.backendClient?.putAccountabilityMode(local.rawValue) ?? false
                     self?.postLog("🔐 AccountabilityMode push local→backend (\(local.rawValue)): \(pushed ? "ok" : "unavailable — local mirror stays authoritative")")
                 }
+                // A4: mirror any backend-persisted strict-off countdown (it
+                // survives reinstalls there), then apply it if it has landed.
+                // nil is ambiguous pre-deploy (404 == none), so the local
+                // mirror is kept when the backend has nothing to say.
+                if let pending = await self?.backendClient?.getStrictDisable() {
+                    let iso = ISO8601DateFormatter().string(from: pending)
+                    UserDefaults.standard.set(iso, forKey: MainWindow.strictOffPendingKey)
+                    self?.postLog("⏳ strict-off countdown mirrored from backend: \(iso)")
+                }
+                await MainActor.run { self?.checkStrictOffCountdownExpiry() }
             }
         }
 
@@ -1541,11 +1551,56 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Schedule recurring heartbeats every 2 minutes
         heartbeatTimer = Timer.scheduledTimer(withTimeInterval: heartbeatInterval, repeats: true) { [weak self] _ in
             self?.sendHeartbeat()
+            // A4: apply the solo strict-off countdown if it landed while
+            // the app was running (launch + foreground cover the rest).
+            self?.checkStrictOffCountdownExpiry()
             Task { [weak self] in
                 await self?.enforcementReconciler?.refreshIfDue()
             }
         }
+        // A4: also re-check on foreground — a countdown that landed while the
+        // Mac slept applies the moment the user comes back.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.checkStrictOffCountdownExpiry()
+        }
         postLog("💓 Heartbeat timer started (every \(Int(heartbeatInterval))s)")
+    }
+
+    /// A4: applies a landed solo strict-off countdown. Runs on launch (after
+    /// the accountability backend reconcile), on app foreground, and on every
+    /// heartbeat tick. When `strictOffPendingAt` has passed, this runs the
+    /// SAME verified-disable path the partner-code flow uses
+    /// (`MainWindow.applyStrictModeState(false)` — UserDefaults + settings
+    /// JSON + daemon sync via `updateStrictMode()`); there is deliberately no
+    /// second way to clear the daemon flag.
+    func checkStrictOffCountdownExpiry() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { self.checkStrictOffCountdownExpiry() }
+            return
+        }
+        guard let iso = UserDefaults.standard.string(forKey: MainWindow.strictOffPendingKey) else { return }
+        guard let date = ISO8601Tolerant.parse(iso) else {
+            // Unparseable mirror — clear it (fail-safe: strict stays ON).
+            UserDefaults.standard.removeObject(forKey: MainWindow.strictOffPendingKey)
+            return
+        }
+        guard AccountabilityMode.current() == .solo else {
+            // The countdown is a solo-only concept; a mode switch retires it.
+            UserDefaults.standard.removeObject(forKey: MainWindow.strictOffPendingKey)
+            mainWindowController?.pushAccountabilityModeState()
+            return
+        }
+        guard date <= Date() else { return }
+
+        UserDefaults.standard.removeObject(forKey: MainWindow.strictOffPendingKey)
+        postLog("⏳ Solo strict-off countdown landed (\(iso)) — disabling Strict Mode via the verified path")
+        mainWindowController?.applyStrictModeState(false)
+        // Consume the backend row so a later reconcile doesn't re-mirror it.
+        Task { await backendClient?.cancelStrictDisable() }
+        mainWindowController?.pushAccountabilityModeState()
     }
 
     private func stopHeartbeat() {

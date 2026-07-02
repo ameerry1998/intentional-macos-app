@@ -5437,22 +5437,77 @@ body.theme-effects-warm::after {
   <!-- email + status pill) is rendered by renderLockState() inside #lock-content. -->
   <div class="page" id="page-lock">
     <div style="font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--text-tertiary);margin-bottom:6px;">Accountability</div>
+
+    <!-- A3 state 1 (mode unset): the forced-choice mode picker. Hidden once a
+         mode is chosen; renderAccountabilityMode() drives visibility. -->
+    <div id="accountability-mode-picker" style="display:none;">
+      <div class="section-title" style="margin-bottom:18px;">How do you want to stay accountable?</div>
+      <div class="settings-card" style="margin-bottom:14px;">
+        <div class="lock-mode-option" id="acct-mode-option-solo" onclick="pickAccountabilityMode('solo')">
+          <div class="lock-mode-radio"></div>
+          <div style="flex:1;">
+            <div class="setting-label" style="font-size:14px;">⏳ Just me</div>
+            <div class="setting-desc" style="margin-top:2px;">Loosening anything waits 24 hours.</div>
+          </div>
+        </div>
+        <div class="lock-mode-option" id="acct-mode-option-partner" onclick="pickAccountabilityMode('partner')">
+          <div class="lock-mode-radio"></div>
+          <div style="flex:1;">
+            <div class="setting-label" style="font-size:14px;">👥 A partner</div>
+            <div class="setting-desc" style="margin-top:2px;">They hold the unlock code.</div>
+          </div>
+        </div>
+      </div>
+      <button class="btn-primary" id="acct-mode-choose-btn" onclick="chooseAccountabilityMode()" style="width:100%;" disabled>Choose</button>
+    </div>
+
+    <!-- A3 state 2 (solo): you-are-your-own-accountability card + the live
+         strict-off countdown row + a quiet partner upsell (free direction). -->
+    <div id="accountability-solo-section" style="display:none;">
+      <div class="section-title" style="margin-bottom:18px;">Just me</div>
+      <div class="settings-card" style="padding:20px 22px;margin-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <div style="width:42px;height:42px;border-radius:12px;background:rgba(232,116,97,0.10);color:var(--accent-primary);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">⏳</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:14px;font-weight:600;">You're your own accountability</div>
+            <div style="font-size:12px;color:var(--text-tertiary);margin-top:2px;">Loosening anything waits 24 hours.</div>
+          </div>
+        </div>
+        <div id="strict-off-countdown-row" style="display:none;align-items:center;gap:12px;margin-top:16px;padding:12px 14px;background:rgba(229,160,99,0.10);border:1px solid rgba(229,160,99,0.25);border-radius:10px;">
+          <div style="flex:1;font-size:12.5px;color:#E5A063;" id="strict-off-countdown-text">Strict Mode turns off soon</div>
+          <button class="btn-primary" onclick="cancelStrictOffCountdown()" style="padding:7px 12px;font-size:12px;flex-shrink:0;">Keep Strict Mode on</button>
+        </div>
+      </div>
+      <div style="font-size:12px;text-align:center;margin-bottom:6px;">
+        <a href="#" onclick="addPartnerFromSolo(); return false;" style="color:var(--accent-primary);text-decoration:none;">Add a partner →</a>
+      </div>
+    </div>
+
+    <!-- A3 states 3+4 (partner, pending / confirmed): the EXISTING invite +
+         partner flows, unchanged — renderLockState() owns #lock-content. -->
+    <div id="accountability-partner-section">
     <div class="section-title" style="margin-bottom:18px;">Partner</div>
 
     <div class="lock-container" id="lock-content">
       <div class="lock-title" style="color:rgba(255,255,255,0.5); text-align:center; padding:20px 0;">Loading...</div>
     </div>
+    </div>
 
     <!-- Strict Mode commitment section — lives here because it's fundamentally
-         a partner-relationship lockdown, not a setting. -->
-    <div style="margin-top:32px;">
+         an accountability lockdown, not a setting. Greyed until an
+         accountability mode is chosen (A3 state 1). -->
+    <div style="margin-top:32px;" id="accountability-strict-section">
       <div class="section-title" style="margin-bottom:14px; display:flex; align-items:center; gap:10px;">
         <span id="strict-master-icon" style="font-size:20px;">🔓</span>
         <span>Strict Mode</span>
       </div>
-      <div style="font-size:13px; color:rgba(255,255,255,0.55); margin-bottom:18px;">
+      <div style="font-size:13px; color:rgba(255,255,255,0.55); margin-bottom:18px;" id="strict-section-desc">
         Lock your protections so you can't dodge them on impulse. To turn it off you need a code from your accountability partner — the friction is the feature.
       </div>
+      <div id="strict-mode-gate-note" style="display:none; font-size:12.5px; color:#E5A063; margin-bottom:14px;">
+        Choose your accountability mode first.
+      </div>
+      <div id="strict-section-body">
 
       <!-- Master toggle card -->
       <div class="settings-card" id="strict-master-card">
@@ -5525,16 +5580,18 @@ body.theme-effects-warm::after {
         </div>
       </div>
 
-      <!-- Disable card (only when ON) -->
+      <!-- Disable card (only when ON). Copy branches per accountability mode:
+           partner = request a code; solo = start the 24h countdown. -->
       <div id="strict-disable-card" class="settings-card" style="margin-top:14px; display:none;">
         <div class="setting-row">
           <div>
             <div class="setting-label">Disable Strict Mode</div>
-            <div class="setting-desc">Request a code from your partner. They'll get a notification.</div>
+            <div class="setting-desc" id="strict-disable-desc">Request a code from your partner. They'll get a notification.</div>
           </div>
-          <button class="btn-danger" onclick="onRequestStrictDisable()">Request code</button>
+          <button class="btn-danger" id="strict-disable-btn" onclick="onRequestStrictDisable()">Request code</button>
         </div>
       </div>
+      </div><!-- /#strict-section-body -->
     </div>
   </div>
 
@@ -6458,7 +6515,9 @@ function renderStrictModePage() {
   // Fetch fresh state.
   sendMessage({ type: 'GET_SETTINGS' });
   sendMessage({ type: 'GET_PARTNER_STATUS' });
+  sendMessage({ type: 'GET_ACCOUNTABILITY_MODE' });
   _updateStrictModeUI();
+  if (typeof renderAccountabilityMode === 'function') renderAccountabilityMode();
 }
 
 function _updateStrictModeUI() {
@@ -6472,8 +6531,16 @@ function _updateStrictModeUI() {
   if (toggle) toggle.checked = !!s.enabled;
   if (icon) icon.textContent = s.enabled ? '🔒' : '🔓';
   if (label) label.textContent = s.enabled ? 'Strict Mode · on' : 'Strict Mode · off';
+  var am = window._accountabilityState || {};
   if (status) {
-    if (s.enabled) {
+    if (am.loaded && !am.mode) {
+      // A3 state 1 — no accountability mode chosen yet.
+      status.textContent = 'Choose your accountability mode first.';
+    } else if (am.mode === 'solo') {
+      status.textContent = s.enabled
+        ? 'Locked. Turning it off starts a 24-hour countdown.'
+        : 'Off. Flip on to lock down your protections.';
+    } else if (s.enabled) {
       status.textContent = s.partnerName
         ? 'Partner: ' + s.partnerName + ' · they\'ll need to send you a code to disable.'
         : 'Locked.';
@@ -6483,7 +6550,13 @@ function _updateStrictModeUI() {
         : 'Off. Set up an accountability partner first (Accountability tab).';
     }
   }
-  if (disableCard) disableCard.style.display = s.enabled ? '' : 'none';
+  if (disableCard) {
+    // While a solo strict-off countdown runs, the solo card's countdown row is
+    // the surface — hide the disable card so it can't restart/confuse.
+    var soloPending = am.mode === 'solo' &&
+      typeof _strictOffPendingDate === 'function' && !!_strictOffPendingDate();
+    disableCard.style.display = (s.enabled && !soloPending) ? '' : 'none';
+  }
   if (err) err.style.display = 'none';
   // Render checklist: each item is a checkbox controlling whether that specific
   // protection is locked when Strict Mode is on. Stored in UserDefaults via
@@ -6567,8 +6640,7 @@ window.onStrictLockItemToggle = onStrictLockItemToggle;
 function _planningGateLoosenBlocked() {
   var s = window._strictModeState || {};
   if (s.enabled && !s.isUnlocked) {
-    sendMessage({ type: 'OPEN_PARTNER_UNLOCK_SHEET', purpose: 'morning_planning' });
-    if (typeof showToast === 'function') showToast('Locked by Strict Mode — ask your partner for the code to change this.', 'error');
+    strictRefusalUX('morning_planning');
     return true;
   }
   return false;
@@ -6606,12 +6678,32 @@ window.hydratePlanningGates = hydratePlanningGates;
 
 function onStrictModeToggle(checked) {
   var s = window._strictModeState;
+  var am = window._accountabilityState || {};
   if (checked) {
-    // Enable path: backend will reject if no confirmed partner.
+    // Enable path: A4 gate — needs a chosen accountability mode (Swift is
+    // authoritative; this is the friendly front-line).
+    if (am.loaded && !am.mode) {
+      var t = document.getElementById('strict-mode-toggle');
+      if (t) t.checked = false;
+      if (typeof showToast === 'function') showToast('Choose your accountability mode first.', 'error');
+      return;
+    }
     sendMessage({ type: 'SAVE_STRICT_MODE', enabled: true });
   } else {
-    // Disable path: needs an active unlock window. If we don't have one,
-    // revert the toggle UI and prompt for partner-unlock flow.
+    // Solo disable path: strict stays ON while the visible 24h countdown runs.
+    if (am.mode === 'solo') {
+      var toggle2 = document.getElementById('strict-mode-toggle');
+      if (toggle2) toggle2.checked = true;
+      if (typeof _strictOffPendingDate === 'function' && _strictOffPendingDate()) {
+        if (typeof showToast === 'function') showToast('Countdown already running — Strict Mode turns off ' + _formatCountdownTarget(_strictOffPendingDate()) + '.');
+        return;
+      }
+      sendMessage({ type: 'REQUEST_STRICT_DISABLE' });
+      if (typeof showToast === 'function') showToast('24-hour countdown started — cancel anytime before it lands.');
+      return;
+    }
+    // Partner disable path (unchanged): needs an active unlock window. If we
+    // don't have one, revert the toggle UI and prompt for partner-unlock flow.
     if (!s.isUnlocked) {
       var toggle = document.getElementById('strict-mode-toggle');
       if (toggle) toggle.checked = true;
@@ -6624,8 +6716,17 @@ function onStrictModeToggle(checked) {
 window.onStrictModeToggle = onStrictModeToggle;
 
 function onRequestStrictDisable() {
-  // Reuse the existing partner-unlock SwiftUI sheet (BedtimeUnlockRequestView).
-  // The Swift side handles request→partner email→user enters code→verify.
+  // Solo mode: the "code" is the 24h countdown — start it.
+  var am = window._accountabilityState || {};
+  if (am.mode === 'solo') {
+    if (typeof _strictOffPendingDate === 'function' && _strictOffPendingDate()) return; // already running
+    sendMessage({ type: 'REQUEST_STRICT_DISABLE' });
+    if (typeof showToast === 'function') showToast('24-hour countdown started — cancel anytime before it lands.');
+    return;
+  }
+  // Partner mode (unchanged): reuse the existing partner-unlock SwiftUI sheet
+  // (BedtimeUnlockRequestView). The Swift side handles request→partner
+  // email→user enters code→verify.
   sendMessage({ type: 'OPEN_PARTNER_UNLOCK_SHEET', purpose: 'strict_mode' });
 }
 window.onRequestStrictDisable = onRequestStrictDisable;
@@ -6690,10 +6791,7 @@ window._strictModeLocksResult = function(res) {
     sendMessage({ type: 'GET_SETTINGS' });
   }
   _updateStrictModeUI();
-  if (typeof showToast === 'function') {
-    showToast('Locked by Strict Mode — ask your partner for the code to change this.', 'error');
-  }
-  onRequestStrictDisable();
+  strictRefusalUX('strict_mode');
 };
 
 // Hook into the existing settings/partner-status receivers to keep our local
@@ -6749,6 +6847,142 @@ window._strictModeLocksResult = function(res) {
     }
   };
 })();
+
+// ===== Accountability Mode (A3+A4, spec 2026-06-30) =====
+// 4-state Accountability page driver: unset → mode picker; solo → solo card
+// (+ live strict-off countdown); partner (pending/confirmed) → the EXISTING
+// invite + partner flows untouched (renderLockState owns them).
+
+window._accountabilityState = window._accountabilityState || {
+  mode: null,               // 'solo' | 'partner' | null (unset)
+  strictOffPendingAt: null, // ISO date while a solo strict-off countdown runs
+  loaded: false,            // true after the first GET_ACCOUNTABILITY_MODE result
+};
+var _pickedAccountabilityMode = null;
+
+// Swift pushes {mode, strictOffPendingAt} here (GET_ACCOUNTABILITY_MODE /
+// SET_ACCOUNTABILITY_MODE / REQUEST_STRICT_DISABLE / CANCEL_STRICT_DISABLE).
+window._accountabilityModeResult = function(data) {
+  var st = window._accountabilityState;
+  st.loaded = true;
+  st.mode = (data && (data.mode === 'solo' || data.mode === 'partner')) ? data.mode : null;
+  st.strictOffPendingAt = (data && data.strictOffPendingAt) || null;
+  renderAccountabilityMode();
+};
+
+// The pending strict-off landing time as a Date, or null when none / past.
+function _strictOffPendingDate() {
+  var st = window._accountabilityState;
+  if (!st.strictOffPendingAt) return null;
+  var d = new Date(st.strictOffPendingAt);
+  return (!isNaN(d) && d > new Date()) ? d : null;
+}
+
+function _formatCountdownTarget(d) {
+  var now = new Date();
+  var time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return 'today at ' + time;
+  var tomorrow = new Date(now.getTime() + 86400000);
+  if (d.toDateString() === tomorrow.toDateString()) return 'tomorrow at ' + time;
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' at ' + time;
+}
+
+// Shows/hides the picker / solo card / partner sections and gates the Strict
+// Mode section. Idempotent; called on every _accountabilityModeResult push
+// and on page entry.
+function renderAccountabilityMode() {
+  var st = window._accountabilityState;
+  var unset = st.loaded && !st.mode;
+  var picker = document.getElementById('accountability-mode-picker');
+  var solo = document.getElementById('accountability-solo-section');
+  var partner = document.getElementById('accountability-partner-section');
+  if (picker) picker.style.display = unset ? '' : 'none';
+  if (solo) solo.style.display = st.mode === 'solo' ? '' : 'none';
+  // Before the first result lands, keep the original layout (the partner
+  // section shows its own "Loading..." state) so nothing flashes.
+  if (partner) partner.style.display = (st.mode === 'partner' || !st.loaded) ? '' : 'none';
+
+  // Strict section: greyed with the choose-first note until a mode exists.
+  var body = document.getElementById('strict-section-body');
+  var note = document.getElementById('strict-mode-gate-note');
+  if (body) {
+    body.style.opacity = unset ? '0.4' : '';
+    body.style.pointerEvents = unset ? 'none' : '';
+  }
+  if (note) note.style.display = unset ? '' : 'none';
+  var desc = document.getElementById('strict-section-desc');
+  if (desc) {
+    desc.textContent = st.mode === 'solo'
+      ? 'Lock your protections so you can\'t dodge them on impulse. Turning it off starts a visible 24-hour countdown — the friction is the feature.'
+      : 'Lock your protections so you can\'t dodge them on impulse. To turn it off you need a code from your accountability partner — the friction is the feature.';
+  }
+
+  // Solo strict-off countdown row.
+  var row = document.getElementById('strict-off-countdown-row');
+  var txt = document.getElementById('strict-off-countdown-text');
+  var pending = _strictOffPendingDate();
+  if (row) row.style.display = (st.mode === 'solo' && pending) ? 'flex' : 'none';
+  if (txt && pending) txt.textContent = 'Strict Mode turns off ' + _formatCountdownTarget(pending);
+
+  // Disable-card copy branches per mode (partner copy stays byte-identical).
+  var dDesc = document.getElementById('strict-disable-desc');
+  var dBtn = document.getElementById('strict-disable-btn');
+  if (st.mode === 'solo') {
+    if (dDesc) dDesc.textContent = 'Starts a 24-hour countdown. Cancel anytime before it lands.';
+    if (dBtn) dBtn.textContent = 'Start 24h countdown';
+  } else {
+    if (dDesc) dDesc.textContent = 'Request a code from your partner. They\'ll get a notification.';
+    if (dBtn) dBtn.textContent = 'Request code';
+  }
+
+  // Status copy + disable-card visibility live in _updateStrictModeUI (it is
+  // also mode-aware) — re-run it so both paths converge.
+  if (typeof _updateStrictModeUI === 'function') _updateStrictModeUI();
+}
+window.renderAccountabilityMode = renderAccountabilityMode;
+
+function pickAccountabilityMode(mode) {
+  _pickedAccountabilityMode = mode;
+  ['solo', 'partner'].forEach(function(m) {
+    var el = document.getElementById('acct-mode-option-' + m);
+    if (el) el.classList.toggle('selected', m === mode);
+  });
+  var btn = document.getElementById('acct-mode-choose-btn');
+  if (btn) btn.disabled = false;
+}
+window.pickAccountabilityMode = pickAccountabilityMode;
+
+function chooseAccountabilityMode() {
+  if (!_pickedAccountabilityMode) return;
+  sendMessage({ type: 'SET_ACCOUNTABILITY_MODE', mode: _pickedAccountabilityMode });
+}
+window.chooseAccountabilityMode = chooseAccountabilityMode;
+
+// Solo → partner is the free (tightening) direction: switch mode; the partner
+// section then renders the existing invite form via renderLockState().
+function addPartnerFromSolo() {
+  sendMessage({ type: 'SET_ACCOUNTABILITY_MODE', mode: 'partner' });
+}
+window.addPartnerFromSolo = addPartnerFromSolo;
+
+function cancelStrictOffCountdown() {
+  sendMessage({ type: 'CANCEL_STRICT_DISABLE' });
+  if (typeof showToast === 'function') showToast('Strict Mode stays on');
+}
+window.cancelStrictOffCountdown = cancelStrictOffCountdown;
+
+// Refusal UX for strict_mode_locked, keyed on the mode: solo points at the
+// countdown (opening the partner sheet would be a dead end — there is no
+// partner); partner keeps today's sheet + copy.
+function strictRefusalUX(purpose) {
+  if ((window._accountabilityState || {}).mode === 'solo') {
+    if (typeof showToast === 'function') showToast('Strict Mode is on — start the 24h unlock countdown in Accountability.', 'error');
+    return;
+  }
+  sendMessage({ type: 'OPEN_PARTNER_UNLOCK_SHEET', purpose: purpose });
+  if (typeof showToast === 'function') showToast('Locked by Strict Mode — ask your partner for the code to change this.', 'error');
+}
+window.strictRefusalUX = strictRefusalUX;
 
 // FIX-12: spec-compliant aliases for the prototype-to-production handoff
 window.openSettingsSub = showSettingsDetail;
@@ -9596,8 +9830,7 @@ function _rulesStrictGate(rule, change) {
   var s = window._strictModeState || {};
   var locked = !!s.enabled && !s.isUnlocked;
   if (!locked || !isLooseningAction(rule, change)) return false;
-  sendMessage({ type: 'OPEN_PARTNER_UNLOCK_SHEET', purpose: 'rules_loosening' });
-  if (typeof showToast === 'function') showToast('Locked by Strict Mode — ask your partner for the code to change this.', 'error');
+  strictRefusalUX('rules_loosening');
   return true;
 }
 
@@ -10434,8 +10667,7 @@ function saveRulesAllowanceConfig() {
     isLooseningAction(null, { action: 'allowance', field: 'bank_cap', from: p.bank_cap, to: cap });
   var s = window._strictModeState || {};
   if (loosening && s.enabled && !s.isUnlocked) {
-    sendMessage({ type: 'OPEN_PARTNER_UNLOCK_SHEET', purpose: 'rules_loosening' });
-    if (typeof showToast === 'function') showToast('Locked by Strict Mode — ask your partner for the code to change this.', 'error');
+    strictRefusalUX('rules_loosening');
     return;
   }
 
@@ -14008,6 +14240,7 @@ function formatFocusDuration(minutes) {
 renderThemePicker('iridescent');
 sendMessage({ type: 'GET_SETTINGS' });
 sendMessage({ type: 'GET_PARTNER_STATUS' });
+sendMessage({ type: 'GET_ACCOUNTABILITY_MODE' });
 sendMessage({ type: 'GET_FOCUS_MODE' });
 sendMessage({ type: 'GET_INTENTIONS' });  // Spec 3 — populate intentionsCache for picker
 
