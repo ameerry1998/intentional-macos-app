@@ -27,11 +27,11 @@ Spec: `docs/superpowers/specs/2026-06-30-accountability-modes-design.md` · Plan
 
 Semantics: "active" disable request = not cancelled AND `takes_effect_at` future (past = spent; Mac applies locally). Emergency unlocks: 2 per UTC calendar month, month-key rollover, no cron.
 
-## Deploy handoff (USER ACTION NEEDED)
+## Deploy handoff
 
-1. Apply `migrations/039_accountability_modes.sql` via the Supabase SQL editor (same procedure as 038).
-2. Merge/deploy `feat/accountability-modes` on the backend (2 pre-existing unrelated test failures on clean HEAD: `test_focus_endpoints`, `test_partner_sync` — not from this work).
-3. Until deployed, the Mac degrades gracefully: mode + countdown + emergency counter run on local mirrors (still functional, just not cross-device).
+1. ~~Apply `migrations/039_accountability_modes.sql`~~ — **DONE 2026-07-02**, applied directly to production Postgres (us-west-2 session pooler, single transaction) and schema-verified: column + CHECK, both tables with RLS ON, index present, 6 existing accounts untouched (mode unset).
+2. **STILL OPEN:** merge/deploy `feat/accountability-modes` on the backend (the endpoints). 2 pre-existing unrelated test failures on clean HEAD: `test_focus_endpoints`, `test_partner_sync` — not from this work.
+3. Until the endpoints deploy, the Mac degrades gracefully: mode + countdown + emergency counter run on local mirrors (still functional, just not cross-device).
 
 ## Follow-ups
 
