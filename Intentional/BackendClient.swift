@@ -41,16 +41,12 @@ class BackendClient {
     init(baseURL: String) {
         self.baseURL = baseURL
 
-        // Get or generate device ID (stored in UserDefaults)
-        if let stored = UserDefaults.standard.string(forKey: "deviceId") {
-            self.deviceId = stored
-        } else {
-            // Generate random 64-char hex string
-            let uuid = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-            let random = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-            self.deviceId = (uuid + random).prefix(64).lowercased()
-            UserDefaults.standard.set(self.deviceId, forKey: "deviceId")
-        }
+        // Machine-global device identity (D-B, 2026-07-02): every macOS user
+        // on this machine resolves the SAME id via /Users/Shared. DeviceIdentity
+        // migrates the legacy per-user UserDefaults "deviceId" up and keeps that
+        // key alive as a mirror (ContentSafetyMonitor / MainWindow / AppDelegate
+        // still read it directly).
+        self.deviceId = DeviceIdentity.deviceId()
 
         // Log device ID via AppDelegate if available
         if let appDelegate = NSApplication.shared.delegate as? AppDelegate {
@@ -1275,7 +1271,154 @@ class BackendClient {
     }
 
     var isLoggedIn: Bool {
-        return keychainGet("access_token") != nil
+        // Offline-optimistic (D-B spec, D2): a device bound to an account counts
+        // as logged in even when the JWT cache is empty — ensureAccessToken()
+        // silently re-mints it. A revoked device flips bound=false (see
+        // mintTokenFromDevice / markSignedOut), so it renders honestly signed-out.
+        return keychainGet("access_token") != nil || DeviceIdentity.isBound()
+    }
+
+    // MARK: - Device-Scoped Self-Healing Login (D-B, 2026-07-02)
+
+    private let mintLock = NSLock()
+    private var mintTask: Task<Bool, Never>?
+    private var lastMintAttempt: Date?
+    /// Backend answered 403 device_revoked — stop hammering the mint endpoint
+    /// until a real login (authVerify) rebinds the device. In-memory only.
+    private var mintRefused = false
+
+    /// Self-heal: make sure a JWT exists, minting one from the device identity
+    /// when the keychain is empty (e.g. resurrected in another macOS user
+    /// session). Returns whether a token is now available.
+    ///
+    /// Degrades gracefully: 404/5xx/network → false WITHOUT unbinding (offline
+    /// must never log the user out); 403 device_revoked → unbind + remember
+    /// refusal. Throttled to one attempt per 60s; concurrent callers coalesce.
+    func ensureAccessToken() async -> Bool {
+        if keychainGet("access_token") != nil { return true }
+        // Only worth trying while the device is (or may still be) bound.
+        if !DeviceIdentity.isBound() && mintRefused { return false }
+
+        mintLock.lock()
+        if let inFlight = mintTask {
+            mintLock.unlock()
+            return await inFlight.value
+        }
+        if let last = lastMintAttempt, Date().timeIntervalSince(last) < 60 {
+            mintLock.unlock()
+            return false
+        }
+        lastMintAttempt = Date()
+        let task = Task<Bool, Never> { [weak self] in
+            guard let self = self else { return false }
+            return await self.mintTokenFromDevice()
+        }
+        mintTask = task
+        mintLock.unlock()
+
+        let result = await task.value
+        mintLock.lock()
+        mintTask = nil
+        mintLock.unlock()
+        return result
+    }
+
+    /// POST /auth/token_from_device (X-Device-ID auth) → device-scoped JWT.
+    private func mintTokenFromDevice() async -> Bool {
+        let endpoint = "\(baseURL)/auth/token_from_device"
+        guard let url = URL(string: endpoint) else { return false }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+
+        let appDelegate = NSApplication.shared.delegate as? AppDelegate
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let httpResponse = response as? HTTPURLResponse else { return false }
+
+            if isSuccess(httpResponse.statusCode),
+               let json = parseJSON(data),
+               let token = json["access_token"] as? String, !token.isEmpty {
+                keychainSet(token, forKey: "access_token")
+                DeviceIdentity.setBound(true)
+                mintRefused = false
+                appDelegate?.postLog("🔑 Self-heal: minted device-scoped token")
+                return true
+            }
+
+            if httpResponse.statusCode == 403 {
+                let detail = ((parseJSON(data)?["detail"] as? String) ?? "").lowercased()
+                if detail.contains("revoked") || detail.contains("unbound") {
+                    // Honest signed-out state (spec invariant 3): stop retrying.
+                    DeviceIdentity.setBound(false)
+                    mintRefused = true
+                    appDelegate?.postLog("🔒 Self-heal: device revoked — staying signed out")
+                    return false
+                }
+            }
+
+            // 404 (endpoint not deployed yet) / 5xx / unexpected body:
+            // degrade gracefully — do NOT unbind, do NOT mark refused.
+            appDelegate?.postLog("⚠️ Self-heal: token_from_device HTTP \(httpResponse.statusCode) — will retry later")
+            return false
+        } catch {
+            // Network failure — offline must not log the user out.
+            appDelegate?.postLog("⚠️ Self-heal: token_from_device network error: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Outcome of POST /devices/revoke (D-B sign-out).
+    enum DeviceRevokeOutcome {
+        case success
+        case partnerUnlockRequired
+        case endpointMissing   // backend slice not deployed — caller may fall back to local-only sign-out
+        case failure(String)
+    }
+
+    /// POST /devices/revoke — server-side device unbind (kills the self-heal
+    /// BY DESIGN). Partner-mode accounts may need `unlock_code`.
+    func revokeDevice(unlockCode: String? = nil) async -> DeviceRevokeOutcome {
+        let endpoint = "\(baseURL)/devices/revoke"
+        guard let url = URL(string: endpoint) else { return .failure("Invalid URL") }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+
+        var payload: [String: Any] = [:]
+        if let unlockCode = unlockCode, !unlockCode.isEmpty {
+            payload["unlock_code"] = unlockCode
+        }
+
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let httpResponse = response as? HTTPURLResponse else {
+                return .failure("No response")
+            }
+            if isSuccess(httpResponse.statusCode) { return .success }
+            if httpResponse.statusCode == 403,
+               ((parseJSON(data)?["detail"] as? String) ?? "").contains("partner_unlock_required") {
+                return .partnerUnlockRequired
+            }
+            if httpResponse.statusCode == 404 { return .endpointMissing }
+            return .failure(errorMessage(from: data))
+        } catch {
+            return .failure(error.localizedDescription)
+        }
+    }
+
+    /// Local half of sign-out: wipe the JWT cache AND the device binding so
+    /// the self-heal doesn't immediately log back in. Refresh token included —
+    /// leaving it behind would let performAuthRefresh resurrect the session.
+    func markSignedOut() {
+        clearAuthTokens()
+        DeviceIdentity.setBound(false)
+        mintRefused = true
     }
 
     /// Returns the stored JWT access token, or nil if not logged in.
@@ -1360,6 +1503,11 @@ class BackendClient {
                     if let v = json["account_id"] as? String { keychainSet(v, forKey: "account_id") }
                     if let v = json["email"] as? String { keychainSet(v, forKey: "email") }
 
+                    // D-B: a real login (re)binds the device to whatever account
+                    // authenticated, and clears any earlier mint refusal.
+                    DeviceIdentity.setBound(true)
+                    mintRefused = false
+
                     let appDelegate = NSApplication.shared.delegate as? AppDelegate
                     appDelegate?.postLog("✅ Auth: Signed in as \(json["email"] as? String ?? "unknown")")
                     return AuthResult(success: true, message: "Signed in", data: json)
@@ -1409,7 +1557,13 @@ class BackendClient {
     }
 
     private func performAuthRefresh() async -> Bool {
-        guard let refreshToken = keychainGet("refresh_token") else { return false }
+        guard let refreshToken = keychainGet("refresh_token") else {
+            // D-B self-heal: no refresh token at all (e.g. resurrected in a
+            // different macOS user session whose keychain is empty). All the
+            // JWT call sites funnel their 401s through authRefresh(), so this
+            // is THE central hook: fall back to minting a device-scoped token.
+            return await ensureAccessToken()
+        }
 
         let endpoint = "\(baseURL)/auth/refresh"
         guard let url = URL(string: endpoint) else { return false }
@@ -1435,6 +1589,9 @@ class BackendClient {
                 let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if (400..<500).contains(statusCode) {
                     clearAuthTokens()
+                    // D-B self-heal: refresh token definitively dead — try
+                    // re-minting from the device identity before giving up.
+                    return await ensureAccessToken()
                 }
                 return false
             }

@@ -6057,6 +6057,16 @@ body.theme-effects-warm::after {
         </div>
         <button class="btn-danger" onclick="confirmReset()">Reset</button>
       </div>
+      <!-- D-B (2026-07-02): sign-out = server-side device revocation.
+           Gates: Strict Mode must be OFF (Mac re-checks the daemon flag);
+           partner-mode accounts additionally need the partner's code (server). -->
+      <div class="setting-row" id="sign-out-device-row">
+        <div>
+          <div class="setting-label">Sign out this device</div>
+          <div class="setting-desc">Unlinks this Mac from your account. Strict Mode must be off first.</div>
+        </div>
+        <button class="btn-danger" id="sign-out-device-btn" onclick="signOutDevicePrompt()">Sign out</button>
+      </div>
       <div class="setting-row" id="delete-account-row" style="display: none;">
         <div>
           <div class="setting-label">Delete account</div>
@@ -9537,13 +9547,47 @@ window._authStateResult = function(data) {
 };
 
 function authSignOut() {
-  sendMessage({ type: 'AUTH_LOGOUT' });
+  // D-B (2026-07-02): sign-out is now device revocation. AUTH_LOGOUT alone
+  // no longer signs out a bound device — the self-heal would just re-mint
+  // the token — so this routes to the SIGN_OUT_DEVICE flow.
+  signOutDevicePrompt();
 }
 
 window._authLogoutResult = function(data) {
   showToast('Signed out');
   // MainWindow will reload to login.html after sign-out
 };
+
+// D-B (2026-07-02): "Sign out this device" — server-side device revocation.
+// WKWebView silently drops window.confirm — use an .ns-modal-overlay confirm.
+function signOutDevicePrompt() {
+  var existing = document.getElementById('sign-out-device-overlay');
+  if (existing) existing.remove();
+  var html =
+    '<div id="sign-out-device-overlay" class="ns-modal-overlay" onclick="if(event.target===this)this.remove()">' +
+      '<div class="ns-modal-card" style="min-width:360px; max-width:420px;">' +
+        '<div class="ns-modal-title">Sign out this device?</div>' +
+        '<div style="font-size:13px; color:var(--text-secondary); margin-bottom:6px;">' +
+          'This Mac gets unlinked from your account and stops enforcing your blocks until you sign back in.' +
+        '</div>' +
+        '<div class="ns-modal-footer">' +
+          '<button class="rules-btn-quiet" onclick="document.getElementById(\'sign-out-device-overlay\').remove()">Cancel</button>' +
+          '<button class="btn-danger" onclick="_confirmSignOutDevice()">Sign out</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+window.signOutDevicePrompt = signOutDevicePrompt;
+
+function _confirmSignOutDevice() {
+  var overlay = document.getElementById('sign-out-device-overlay');
+  if (overlay) overlay.remove();
+  // MainWindow re-checks the strict gate + talks to the backend; on refusal
+  // it pushes a toast, on success it swaps to login.html.
+  sendMessage({ type: 'SIGN_OUT_DEVICE' });
+}
+window._confirmSignOutDevice = _confirmSignOutDevice;
 
 function authDeleteAccount() {
   if (!confirm('Are you sure? A confirmation email will be sent to finalize deletion.')) return;

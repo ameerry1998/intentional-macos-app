@@ -521,6 +521,9 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
         case "AUTH_LOGOUT":
             handleAuthLogout()
 
+        case "SIGN_OUT_DEVICE":
+            handleSignOutDevice()
+
         case "AUTH_DELETE":
             handleAuthDelete()
 
@@ -2477,6 +2480,45 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                 } else {
                     let escaped = result.message.replacingOccurrences(of: "'", with: "\\'")
                     self.callJS("window._authVerifyResult && window._authVerifyResult({ success: false, message: '\(escaped)' })")
+                }
+            }
+        }
+    }
+
+    /// D-B sign-out (2026-07-02 device-identity spec, D4): sign-out is a
+    /// SERVER-SIDE device revocation — the self-heal then fails by design and
+    /// the app renders an honest signed-out state. Client gate: Strict Mode
+    /// must be OFF first (turning it off already costs the accountability key,
+    /// solo 24h delay / partner code) — daemon-authoritative flag, same source
+    /// the strict gates (blockRulesLockEngaged & family) read. The backend
+    /// additionally partner-gates revocation for partner-mode accounts.
+    private func handleSignOutDevice() {
+        if appDelegate?.daemonClient.isStrictModeEnabledSync() == true {
+            callJS("typeof showToast === 'function' && showToast('Turn off Strict Mode first — that\\'s the accountability step.', 'error')")
+            return
+        }
+        guard let backendClient = appDelegate?.backendClient else { return }
+        Task {
+            let outcome = await backendClient.revokeDevice()
+            await MainActor.run {
+                switch outcome {
+                case .success:
+                    backendClient.markSignedOut()
+                    self.appDelegate?.postLog("👋 Signed out this device (server revoked binding)")
+                    self.loadCurrentPage()   // isLoggedIn now false → login.html
+                case .endpointMissing:
+                    // Backend slice not deployed yet — degrade to local-only
+                    // sign-out (token + binding cleared; server row untouched).
+                    backendClient.markSignedOut()
+                    self.appDelegate?.postLog("👋 Signed out locally (/devices/revoke returned 404 — endpoint not deployed)")
+                    self.loadCurrentPage()
+                case .partnerUnlockRequired:
+                    self.callJS("typeof showToast === 'function' && showToast('Ask your partner — signing out needs their code.', 'error')")
+                case .failure(let message):
+                    let escaped = message
+                        .replacingOccurrences(of: "\\", with: "\\\\")
+                        .replacingOccurrences(of: "'", with: "\\'")
+                    self.callJS("typeof showToast === 'function' && showToast('Sign out failed: \(escaped)', 'error')")
                 }
             }
         }

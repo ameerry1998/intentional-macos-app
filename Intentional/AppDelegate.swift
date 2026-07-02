@@ -528,6 +528,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         backendClient = BackendClient(baseURL: "https://api.intentional.social")
         postLog("🔗 Backend URL: https://api.intentional.social")
 
+        // D-B self-heal (2026-07-02): a resurrected instance (watchdog relaunch,
+        // different macOS user session) re-mints its JWT from the machine-global
+        // device identity. Fire-and-forget — isLoggedIn is already offline-
+        // optimistic (bound ⇒ logged in), so MainWindow's login gate doesn't
+        // flash login.html while this runs.
+        Task { [weak self] in
+            _ = await self?.backendClient?.ensureAccessToken()
+        }
+
         // Init step 1.5: EntitlementClient (drives subscription gating across the app).
         // Polls /me/entitlements on launch + foreground + every 60s. Cache survives
         // offline / launch-before-network-ready.
