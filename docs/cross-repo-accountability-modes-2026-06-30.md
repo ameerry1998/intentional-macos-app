@@ -30,8 +30,8 @@ Semantics: "active" disable request = not cancelled AND `takes_effect_at` future
 ## Deploy handoff
 
 1. ~~Apply `migrations/039_accountability_modes.sql`~~ — **DONE 2026-07-02**, applied directly to production Postgres (us-west-2 session pooler, single transaction) and schema-verified: column + CHECK, both tables with RLS ON, index present, 6 existing accounts untouched (mode unset).
-2. **STILL OPEN:** merge/deploy `feat/accountability-modes` on the backend (the endpoints). 2 pre-existing unrelated test failures on clean HEAD: `test_focus_endpoints`, `test_partner_sync` — not from this work.
-3. Until the endpoints deploy, the Mac degrades gracefully: mode + countdown + emergency counter run on local mirrors (still functional, just not cross-device).
+2. ~~Merge/deploy the endpoints~~ — **DONE 2026-07-02**: fast-forwarded `feat/accountability-modes` → `main`, pushed (`fbe2381`); deploy went live in ~90s. Smoke-verified in production: `/accountability/mode` 401, `/strict_mode/disable_request` 401, `/bedtime/emergency_unlock` 405-on-GET — all new-code responses (were 404).
+3. The Mac now syncs mode + countdown + emergency counter to the backend (local mirrors remain the offline fallback).
 
 ## Follow-ups
 
