@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Strict Mode — Lock Methods (v1 mockup)</title>
+<style>
+  :root {
+    --bg: #0c0c10; --surface: #16161d; --surface2: #1e1e27;
+    --coral: #E87461; --gold: #F0B060; --green: #6BCB77;
+    --text: #f2f2f2; --text2: #8c8c99; --line: rgba(255,255,255,0.10);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, "SF Pro Text", Helvetica, sans-serif; padding: 40px 24px 80px; }
+  h1 { font-size: 22px; margin-bottom: 6px; }
+  .sub { color: var(--text2); margin-bottom: 8px; max-width: 860px; }
+  .invariant { display:inline-block; margin: 10px 0 34px; padding: 8px 14px; border: 1px solid var(--coral); border-radius: 999px; color: var(--coral); font-size: 13px; font-weight: 600; }
+  .row { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .panel { width: 400px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--gold); margin-bottom: 4px; }
+  .panel .when { font-size: 12.5px; color: var(--text2); margin-bottom: 12px; min-height: 38px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px; box-shadow: 0 12px 40px rgba(0,0,0,0.5); }
+  .kicker { font-size: 11px; letter-spacing: 1.4px; font-weight: 600; color: var(--coral); margin-bottom: 12px; }
+  .title { font-size: 19px; font-weight: 700; margin-bottom: 6px; }
+  .desc { font-size: 13.5px; color: var(--text2); margin-bottom: 18px; }
+  .choice { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; background: var(--surface2); cursor: pointer; position: relative; }
+  .choice.selected { border-color: var(--coral); box-shadow: 0 0 0 1px var(--coral); }
+  .choice .c-title { font-weight: 650; font-size: 14.5px; }
+  .choice .c-sub { font-size: 12.5px; color: var(--text2); margin-top: 3px; }
+  .choice .radio { position: absolute; right: 14px; top: 16px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--text2); }
+  .choice.selected .radio { border-color: var(--coral); background: radial-gradient(circle at center, var(--coral) 0 45%, transparent 50%); }
+  .choice.disabled { opacity: 0.45; cursor: default; }
+  .choice.disabled .c-link { color: var(--gold); font-size: 12.5px; margin-top: 4px; display: inline-block; opacity: 1; }
+  .btn { display: block; width: 100%; text-align: center; padding: 12px; border-radius: 11px; font-weight: 700; font-size: 15px; border: 0; cursor: pointer; }
+  .btn.primary { background: linear-gradient(90deg, var(--coral), var(--gold)); color: #fff; }
+  .btn.ghost { background: rgba(255,255,255,0.05); color: var(--text2); border: 1px solid var(--line); margin-top: 10px; font-weight: 500; font-size: 13.5px; }
+  .btn.danger-ghost { background: transparent; color: var(--coral); border: 1px solid rgba(232,116,97,0.4); margin-top: 10px; font-weight: 600; font-size: 13.5px; }
+  .locked-row { display: flex; align-items: center; justify-content: space-between; padding: 13px 2px; border-bottom: 1px solid var(--line); }
+  .locked-row:last-of-type { border-bottom: 0; }
+  .locked-row .l-name { font-size: 14px; }
+  .locked-row .l-state { font-size: 12px; color: var(--text2); }
+  .keychip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 999px; background: rgba(240,176,96,0.12); color: var(--gold); margin-bottom: 16px; }
+  .countdown { text-align: center; padding: 18px 0 6px; }
+  .countdown .clock { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+  .countdown .clock-sub { font-size: 12.5px; color: var(--text2); margin-top: 4px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--surface2); margin: 16px 0 4px; overflow: hidden; }
+  .bar .fill { height: 100%; width: 88%; background: linear-gradient(90deg, var(--coral), var(--gold)); }
+  .note { font-size: 12px; color: var(--text2); margin-top: 14px; text-align: center; }
+  .flow { margin-top: 44px; max-width: 1010px; }
+  .flow h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--gold); margin-bottom: 12px; }
+  .flow pre { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 22px; font: 12.5px/1.75 "SF Mono", Menlo, monospace; color: var(--text2); overflow-x: auto; }
+  .flow pre b { color: var(--text); }
+  .flow pre em { color: var(--coral); font-style: normal; }
+</style>
+</head>
+<body>
+
+<h1>Strict Mode — pick your key at lock time</h1>
+<p class="sub">One Strict Mode. When you turn it on, you choose <b>how it unlocks</b> — a 24-hour delay (works alone) or a partner's code (needs a confirmed partner). Steal-from: Cold Turkey's timed locks + Screen Time's parent passcode; consistent with our own per-goal strictness cool-down.</p>
+<div class="invariant">INVARIANT: a lock can never exist without a working key — worst case, you wait 24 hours.</div>
+
+<div class="row">
+
+  <!-- Panel 1: enable sheet -->
+  <div class="panel">
+    <h2>1 · Turning Strict Mode ON</h2>
+    <div class="when">Sheet shown on toggle-on. One question. Partner option greyed until a partner is confirmed.</div>
+    <div class="card">
+      <div class="kicker">STRICT MODE</div>
+      <div class="title">How should this unlock?</div>
+      <div class="desc">Locks stay locked until the key you pick is used.</div>
+
+      <div class="choice selected">
+        <div class="radio"></div>
+        <div class="c-title">⏳ 24-hour delay</div>
+        <div class="c-sub">Turning it off starts a visible 24h countdown. Cancel anytime; nothing loosens early.</div>
+      </div>
+
+      <div class="choice disabled">
+        <div class="radio"></div>
+        <div class="c-title">👥 Partner code</div>
+        <div class="c-sub">Only a 6-digit code from your partner unlocks.</div>
+        <span class="c-link">Add a partner first →</span>
+      </div>
+
+      <button class="btn primary">Lock it in</button>
+      <button class="btn ghost">Cancel</button>
+    </div>
+  </div>
+
+  <!-- Panel 2: locked, delay key -->
+  <div class="panel">
+    <h2>2 · Locked (delay key)</h2>
+    <div class="when">Accountability tab while strict is on with the delay key. Rules pages show the same key chip on refusals.</div>
+    <div class="card">
+      <div class="kicker">STRICT MODE · ON</div>
+      <span class="keychip">⏳ Unlocks by 24-hour delay</span>
+      <div class="locked-row"><span class="l-name">Site &amp; app blocks</span><span class="l-state">Locked</span></div>
+      <div class="locked-row"><span class="l-name">Sensitive content protection</span><span class="l-state">Locked</span></div>
+      <div class="locked-row"><span class="l-name">Today's scheduled sessions</span><span class="l-state">Locked</span></div>
+      <div class="locked-row"><span class="l-name">Planning gates</span><span class="l-state">Locked</span></div>
+      <button class="btn danger-ghost">Turn off Strict Mode — starts the 24h countdown</button>
+      <div class="note">Tightening is always free. Only loosening needs the key.</div>
+    </div>
+  </div>
+
+  <!-- Panel 3: countdown running -->
+  <div class="panel">
+    <h2>3 · Unlock requested (countdown)</h2>
+    <div class="when">After tapping "Turn off". Everything stays locked until 0:00. Cancelling is one tap — and celebrated.</div>
+    <div class="card">
+      <div class="kicker">STRICT MODE · UNLOCKING</div>
+      <div class="countdown">
+        <div class="clock">21:14:36</div>
+        <div class="clock-sub">Strict Mode turns off tomorrow at 2:41 PM</div>
+      </div>
+      <div class="bar"><div class="fill"></div></div>
+      <button class="btn primary">Keep Strict Mode on</button>
+      <div class="note">Still locked until the countdown ends. Your future self has 21 hours to veto this.</div>
+    </div>
+  </div>
+
+</div>
+
+<div class="flow">
+  <h2>State model + migration (the part that makes the trap impossible)</h2>
+  <pre>
+<b>StrictLock</b> = { enabled: Bool, <em>key</em>: .delay24h | .partnerCode, pendingUnlockAt: Date? }
+  • key is chosen at enable time and stored WITH the flag (daemon + backend) — <b>the lock and key travel together</b>.
+  • Loosening anything under strict → consult the key:
+      .partnerCode  → existing REQUEST_UNLOCK / VERIFY_UNLOCK flow (unchanged)
+      .delay24h     → set pendingUnlockAt = now+24h (backend-persisted, visible countdown, cancellable)
+  • <em>Fallback rule:</em> key == .partnerCode but NO confirmed partner reachable (the trap state)
+      → the delay path is offered automatically. A missing key degrades to "wait 24h", never to "trapped".
+
+<b>Migration (one-shot):</b> strict already ON + key unset:
+      confirmed partner?  → key = .partnerCode   (today's behavior, now explicit)
+      no partner?         → key = .delay24h      (⟵ un-traps the current dogfood state by design)
+
+<b>Enable gate stays:</b> the partner option is unselectable until consentStatus == "confirmed".
+<b>Daemon bleed handled:</b> even if the strict flag arrives via the daemon reconcile (how the dogfood
+trap actually happened), the migration assigns a usable key on sight — flag without key can't persist.
+  </pre>
+</div>
+
+</body>
+</html>
