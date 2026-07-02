@@ -8983,7 +8983,7 @@ function enableLockMode(mode) {
 }
 
 function removePartner() {
-  if (!confirm('Remove your accountability partner? This will also disable the lock.')) return;
+  if (!confirm('Remove your accountability partner? You will switch to solo mode. Strict Mode stays on.')) return;
   setButtonLoading('remove-partner-btn', 'Removing...');
   sendMessage({ type: 'REMOVE_PARTNER' });
 }
@@ -9290,11 +9290,13 @@ window._removePartnerResult = function(data) {
     settings.temporaryUnlockUntil = null;
     settings.unlockRequested = false;
     settings.settingsUnlocked = false;
-    settings.strictModeEnabled = false;
+    // D7 (accountability modes): strictModeEnabled deliberately NOT cleared —
+    // removing the partner no longer disables Strict Mode (mode switches to
+    // solo; strict stays keyed by the 24h countdown).
     strictDisableState = 'idle';
     showToast('Partner removed');
   } else {
-    showToast('Failed to remove partner', 'error');
+    showToast(data.message || 'Failed to remove partner', 'error');
   }
   renderLockState();
 };

@@ -1706,8 +1706,34 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
 
     // MARK: - Remove Partner
 
+    /// D5/D7 (spec 2026-06-30): removing a CONFIRMED partner IS the
+    /// partner→solo mode switch, so it's gated exactly like
+    /// SET_ACCOUNTABILITY_MODE's partner→solo — an active partner-unlock
+    /// window (their code) is required. Removing a pending / never-confirmed
+    /// invite stays free (no accountability existed yet; also un-traps stale
+    /// partner rows when the mode is unset or solo). Strict Mode is NEVER
+    /// touched here — the old auto-disable was a one-click bypass (D7);
+    /// strict survives the removal, keyed by solo's 24h countdown.
     private func handleRemovePartner() {
-        appDelegate?.postLog("🔒 REMOVE_PARTNER: removing partner from backend")
+        // Pending vs confirmed: consentStatus in the settings JSON
+        // ("confirmed" only after the partner accepted the consent email;
+        // "pending"/"none" otherwise — kept fresh by PartnerSyncService).
+        var consentStatus = "none"
+        if let data = try? Data(contentsOf: settingsFileURL),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            consentStatus = (json["consentStatus"] as? String) ?? "none"
+        }
+        let currentMode = AccountabilityMode.current()
+        let isConfirmedPartnerRemoval = consentStatus == "confirmed" && currentMode == .partner
+
+        if isConfirmedPartnerRemoval && !hasActivePartnerUnlockWindow() {
+            appDelegate?.postLog("🔒 REMOVE_PARTNER refused — confirmed partner removal is the partner→solo switch and needs a partner unlock window (D5/D7)")
+            pushAccountabilityModeState()
+            callJS("window._removePartnerResult && window._removePartnerResult({ success: false, message: 'Ask your partner — removing them needs their code.' })")
+            return
+        }
+
+        appDelegate?.postLog("🔒 REMOVE_PARTNER: removing partner from backend (consent=\(consentStatus), mode=\(currentMode?.rawValue ?? "unset"))")
 
         Task {
             // 1. Call DELETE /partner on backend
@@ -1719,7 +1745,9 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
             }
 
             await MainActor.run {
-                // 3. Clear all partner/lock state from settings file + disable strict mode
+                // 3. Clear all partner/lock state from settings file.
+                //    Deliberately does NOT touch strictModeEnabled (D7) —
+                //    the remove-partner instant-unlock bypass is dead.
                 self.updateSettingsFile { settings in
                     settings["lockMode"] = "none"
                     settings["partnerEmail"] = ""
@@ -1728,13 +1756,20 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                     settings["temporaryUnlockUntil"] = nil
                     settings["unlockRequested"] = false
                     settings["settingsUnlocked"] = false
-                    settings["strictModeEnabled"] = false
                 }
                 UserDefaults.standard.set("none", forKey: "lockMode")
-                UserDefaults.standard.set(false, forKey: "strictModeEnabled")
-                self.appDelegate?.updateStrictMode()
 
-                // 4. Report result to dashboard
+                // 4. Removing the (confirmed) partner IS the partner→solo
+                //    switch. Pending-invite removals leave an unset/solo mode
+                //    untouched — there was no partner accountability yet.
+                if removed && currentMode == .partner {
+                    AccountabilityMode.set(.solo)
+                    Task { await self.appDelegate?.backendClient?.putAccountabilityMode(AccountabilityMode.solo.rawValue) }
+                    self.appDelegate?.postLog("🔐 REMOVE_PARTNER: mode partner → solo (Strict Mode untouched)")
+                }
+                self.pushAccountabilityModeState()
+
+                // 5. Report result to dashboard
                 let success = removed ? "true" : "false"
                 self.callJS("window._removePartnerResult && window._removePartnerResult({ success: \(success) })")
 

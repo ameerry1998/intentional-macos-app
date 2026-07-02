@@ -257,6 +257,8 @@ class BedtimeEnforcer {
         tickTimer = nil
         ntpTimer?.invalidate()
         ntpTimer = nil
+        releaseExpiryTimer?.invalidate()
+        releaseExpiryTimer = nil
         Task { @MainActor in
             BedtimeLockLoop.shared.stop()
             await BedtimeWindDownController.shared.clearPending()
@@ -385,6 +387,45 @@ class BedtimeEnforcer {
         }
         recalculate()
     }
+
+    /// D6 (accountability modes, spec 2026-06-30): release bedtime until the
+    /// next wake time — the "until wake" duration the partner flow's verify
+    /// grants (released_until = next wake boundary). Reuses the SAME apply
+    /// primitive as the partner path (`markReleased()` → `.released` → lock
+    /// loop stops, pill dismisses) and schedules `clearReleased()` at wake so
+    /// tomorrow night's bedtime re-engages (recalculate self-guards while
+    /// `.released`, so without the expiry the release would never end).
+    /// Used by the solo-mode emergency unlock.
+    func markReleasedUntilWake() {
+        markReleased()
+
+        guard let settings else { return }
+        let now = trustedClock.now()
+        let cal = Calendar.current
+        guard var wake = cal.date(
+            bySettingHour: settings.wakeTime.hour,
+            minute: settings.wakeTime.minute,
+            second: 0,
+            of: now
+        ) else { return }
+        if wake <= now {
+            wake = cal.date(byAdding: .day, value: 1, to: wake) ?? wake
+        }
+
+        releaseExpiryTimer?.invalidate()
+        let t = Timer(fire: wake, interval: 0, repeats: false) { [weak self] _ in
+            self?.releaseExpiryTimer = nil
+            self?.clearReleased()
+        }
+        t.tolerance = 30
+        RunLoop.main.add(t, forMode: .common)
+        releaseExpiryTimer = t
+        appDelegate?.postLog("🌙 Bedtime released until wake (\(ISO8601DateFormatter().string(from: wake)))")
+    }
+
+    /// One-shot expiry for `markReleasedUntilWake()` — fires `clearReleased()`
+    /// at the wake boundary.
+    private var releaseExpiryTimer: Timer?
 
     // MARK: - Wake Handler
 

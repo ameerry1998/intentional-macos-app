@@ -4386,7 +4386,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let host = NSHostingController(rootView: BedtimeUnlockRequestView())
         let window = NSWindow(contentViewController: host)
-        window.title = "Ask Partner to Unlock"
+        // D6: in solo mode the same sheet shows the emergency-unlock pane.
+        window.title = AccountabilityMode.current() == .solo
+            ? "Unlock tonight"
+            : "Ask Partner to Unlock"
         window.styleMask = [.titled, .closable]
         window.level = .floating
         window.center()

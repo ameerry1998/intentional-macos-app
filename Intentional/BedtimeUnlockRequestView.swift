@@ -40,8 +40,20 @@ struct BedtimeUnlockRequestView: View {
 
     let kind: UnlockRequestKind
 
+    /// D6 (spec 2026-06-30): in SOLO mode the bedtime unlock surface is the
+    /// counted emergency-unlock flow, not the partner-code request form.
+    /// Captured once at init so the pane doesn't flip mid-presentation.
+    /// `.partner` and unset keep the existing partner view unchanged.
+    private let soloBedtime: Bool
+
     init(kind: UnlockRequestKind = .bedtime) {
         self.kind = kind
+        if case .bedtime = kind, AccountabilityMode.current() == .solo {
+            self.soloBedtime = true
+        } else {
+            self.soloBedtime = false
+        }
+        _emergencyRemaining = State(initialValue: max(0, 2 - Self.localEmergencyUsed()))
     }
 
     @State private var durationIndex: Int = 1  // default 30 min
@@ -51,6 +63,10 @@ struct BedtimeUnlockRequestView: View {
     @State private var sentToPartner: String?
     @State private var errorText: String?
 
+    /// Remaining emergency unlocks this month (solo pane). Seeded from the
+    /// local counter; overwritten by the backend's answer after a use.
+    @State private var emergencyRemaining: Int
+
     /// Snap points. -1 = "until wake alarm".
     private let durationValues: [Int] = [15, 30, 60, 120, -1]
     private var selectedDuration: Int { durationValues[durationIndex] }
@@ -59,6 +75,20 @@ struct BedtimeUnlockRequestView: View {
     private let bedtimeAccent = Color(red: 0.70, green: 0.53, blue: 0.85)
 
     var body: some View {
+        Group {
+            if soloBedtime {
+                emergencyUnlockPane
+            } else {
+                partnerRequestPane
+            }
+        }
+        .padding(24)
+        .frame(width: 440)
+    }
+
+    // MARK: - Partner request pane (unchanged flow)
+
+    private var partnerRequestPane: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(kind.titleText)
@@ -104,8 +134,54 @@ struct BedtimeUnlockRequestView: View {
                 .disabled(sending || sentToPartner != nil)
             }
         }
-        .padding(24)
-        .frame(width: 440)
+    }
+
+    // MARK: - Solo emergency-unlock pane (D6)
+
+    private var emergencyUnlockPane: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Unlock tonight")
+                    .font(.title3.weight(.semibold))
+                Text("\(emergencyRemaining) of 2 left this month")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("This is counted. Bedtime unlocks until your wake time.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            if emergencyRemaining <= 0 {
+                Label("No emergency unlocks left this month.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .font(.callout)
+            }
+            if let errorText {
+                Label(errorText, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .font(.callout)
+            }
+
+            HStack {
+                Button("Never mind") { dismiss() }
+                    .buttonStyle(.bordered)
+                Spacer()
+                Button {
+                    useEmergencyUnlock()
+                } label: {
+                    if sending {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text("Use emergency unlock")
+                    }
+                }
+                .keyboardShortcut(.return)
+                .buttonStyle(.borderedProminent)
+                .tint(bedtimeAccent)
+                .disabled(sending || emergencyRemaining <= 0)
+            }
+        }
     }
 
     // MARK: - Subviews
@@ -229,6 +305,74 @@ struct BedtimeUnlockRequestView: View {
                     errorText = error.localizedDescription
                     sending = false
                 }
+            }
+        }
+    }
+
+    // MARK: - Emergency unlock (D6)
+
+    /// Local fallback counter for the 2-per-calendar-month emergency-unlock
+    /// cap — used when the backend endpoint is unreachable / not deployed.
+    /// `emergencyUnlocksMonth` ("YYYY-MM") + `emergencyUnlocksUsed` (Int);
+    /// a month rollover resets the count to 0.
+    private static let emergencyMonthKey = "emergencyUnlocksMonth"
+    private static let emergencyUsedKey = "emergencyUnlocksUsed"
+
+    private static func currentMonthString() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM"
+        return f.string(from: Date())
+    }
+
+    static func localEmergencyUsed() -> Int {
+        let d = UserDefaults.standard
+        guard d.string(forKey: emergencyMonthKey) == currentMonthString() else { return 0 }
+        return d.integer(forKey: emergencyUsedKey)
+    }
+
+    private static func setLocalEmergencyUsed(_ n: Int) {
+        let d = UserDefaults.standard
+        d.set(currentMonthString(), forKey: emergencyMonthKey)
+        d.set(n, forKey: emergencyUsedKey)
+    }
+
+    private func useEmergencyUnlock() {
+        sending = true
+        errorText = nil
+        let backend = (NSApp.delegate as? AppDelegate)?.backendClient
+        Task {
+            let result = await backend?.postEmergencyUnlock()
+            await MainActor.run {
+                let used: Int
+                if let result {
+                    // Backend is authoritative — mirror its counter locally.
+                    used = result.used
+                    Self.setLocalEmergencyUsed(result.used)
+                    emergencyRemaining = max(0, result.remaining)
+                } else {
+                    // LOCAL fallback (endpoint not deployed / offline / 409):
+                    // enforce the 2-per-month cap from the UserDefaults mirror.
+                    let localUsed = Self.localEmergencyUsed()
+                    guard localUsed < 2 else {
+                        emergencyRemaining = 0
+                        errorText = "No emergency unlocks left this month."
+                        sending = false
+                        return
+                    }
+                    used = localUsed + 1
+                    Self.setLocalEmergencyUsed(used)
+                    emergencyRemaining = max(0, 2 - used)
+                }
+
+                // Apply the SAME unlock the partner path grants for its
+                // "Until wake" duration: BedtimeEnforcer.markReleasedUntilWake()
+                // (markReleased → .released → BedtimeLockLoop stops, pill
+                // dismisses; clearReleased scheduled at the wake boundary).
+                let app = NSApp.delegate as? AppDelegate
+                app?.bedtimeEnforcer?.markReleasedUntilWake()
+                app?.postLog("🚨 Emergency unlock used (\(used) of 2 this month)")
+                sending = false
+                dismiss()
             }
         }
     }
