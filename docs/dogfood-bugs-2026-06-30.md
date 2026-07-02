@@ -39,5 +39,14 @@ Root cause is dominated by ONE theme: the app now has **multiple competing "you'
 
 ---
 
+## B7 (HIGH, added later same day) — Strict Mode ON with no partner → permanent lockout · RESOLVED
+- **Evidence:** `strictModeEnabled=1` in the dev build with no partner; every rule toggle rejected `strict_mode_locked`; no unlock path existed. Root cause: the machine-wide daemon flag (the production lockdown) bled into the dev build via the anti-tamper reconcile — the lock arrived without its key. Also found: removing a partner instantly disabled Strict Mode (a one-click bypass).
+- **Fix (accountability modes):** spec `2026-06-30-accountability-modes-design.md` — forced solo/partner choice; solo = 24h countdown key; migration assigns solo to strict-no-partner installs (un-traps by design); remove-partner is code-gated and never touches strict. Mac `b11bf43`/`0b4b8f6`/`e214ec4`; backend `fbe2381` (deploy pending). Log: `docs/cross-repo-accountability-modes-2026-06-30.md`.
+
+---
+
+## RESOLUTION (2026-06-30, all code-complete — VM verification pending)
+B1+B2: spec `2026-06-30-planless-and-freetime-simplification-design.md` → `f192335` (Free Time removed), `307e844` (active-block delete). B3+B5: `b6ada5a` (one wall; plan-first toggle retired). B4: `b6344bb` (title-leak — the skip-guard cut also killed the leaked end-time + double-sweep siblings; 15/15 tests). B7: see above. Dead code: `f2b2283`.
+
 ## Recommended approach
 B3 is the spine — the others are partly downstream of the surface tangle. Recommend: **one consolidation spec** ("unify the planless / free-time / commit surfaces into a single switch-gated surface") that resolves B3 + B5 + B4, plus a **separate Free Time fix** for B1 + B2 (schedule block-type + delete). Root-cause each (debugging protocol) before code. Do NOT whack-a-mole — that risks deepening the tangle.

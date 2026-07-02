@@ -1,6 +1,6 @@
 # Strict Mode (App Persistence)
 
-Strict mode is an **independent toggle** (`strictModeEnabled` in UserDefaults), decoupled from lock mode but **gated by accountability partner**. It requires a confirmed accountability partner to enable, and a 6-digit code from the partner to disable.
+Strict mode is an **independent toggle** (`strictModeEnabled` in UserDefaults), gated by the account's **accountability mode** (2026-06-30, spec `docs/superpowers/specs/2026-06-30-accountability-modes-design.md`): the user picks **solo** (loosening waits behind a visible, cancellable 24h countdown) or **partner** (a 6-digit code from the partner unlocks) on the Accountability page before Strict Mode is available. Invariant: *a lock never exists without a working key.*
 
 **Default: OFF.** Existing users upgrading will have strict mode off (UserDefaults returns false for missing keys).
 
@@ -11,15 +11,15 @@ When `strictModeEnabled` is true:
 4. **SIGTERM handler** — skips no-relaunch marker when strict mode active
 
 ## Enabling Strict Mode
-- Requires `consentStatus == "confirmed"` (confirmed accountability partner)
+- Requires `AccountabilityMode.current() != nil` (the user picked solo or partner on the Accountability page)
 - User toggles ON in Accountability tab → confirmation dialog → `SAVE_STRICT_MODE { enabled: true }`
-- Swift validates partner status before saving
+- Swift validates the mode before saving
 
 ## Disabling Strict Mode
-- Requires partner code (uses the existing `REQUEST_UNLOCK` / `VERIFY_UNLOCK` flow)
-- User clicks "Request Code to Disable" → code emailed to partner → inline code entry → verify → strict mode disabled
-- Swift validates `temporaryUnlockUntil` is in the future before allowing disable
-- Backend `/unlock/request` was modified to allow requests when `lock_mode == "none"` if user has a confirmed partner
+- **Partner mode:** partner code (the existing `REQUEST_UNLOCK` / `VERIFY_UNLOCK` flow) — code emailed to partner → inline entry → verify → disabled. Swift validates `temporaryUnlockUntil` is in the future.
+- **Solo mode:** `REQUEST_STRICT_DISABLE` starts a visible 24h countdown (backend `strict_mode_disable_requests`, local mirror `strictOffPendingAt`). Cancellable via `CANCEL_STRICT_DISABLE`. On expiry (launch/foreground/heartbeat check) the same `applyStrictModeState(false)` path the partner-verified disable uses runs. A pending countdown is retired if the mode isn't solo — the countdown can never disable strict in partner mode.
+- **Removing a confirmed partner** requires an active partner-unlock window (it IS the partner→solo switch) and **no longer disables Strict Mode** (the old auto-disable was a one-click bypass; removed 2026-06-30).
+- Solo bedtime: 2 emergency unlocks per calendar month ("until wake", counted + logged) replace the partner-code bedtime unlock.
 
 ## Cmd+Q Behavior
 
@@ -37,5 +37,6 @@ The "App Persistence" card in `renderLockState()` has four states:
 4. **Code entry** → inline 6-digit code input + Verify/Cancel (tracked by `strictDisableState` variable)
 
 ## Edge Cases
-- **Partner removed** → `handleRemovePartner()` auto-disables strict mode (UserDefaults + settings file + `updateStrictMode()`)
+- **Partner removed** → gated by the partner-unlock window when the partner is confirmed; on success mode becomes solo and strict is untouched (2026-06-30 — the old auto-disable bypass is gone). Pending/unconfirmed invites remove freely.
+- **Strict flag arrives without a key** (e.g. the machine-wide daemon flag bleeding into a fresh install — the 2026-06-30 dogfood trap): the D8 migration assigns solo mode on sight, so a usable key always exists.
 - **Cmd+Q with strict ON** → always blocks quit, regardless of lock mode
