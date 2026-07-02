@@ -81,20 +81,50 @@ struct DeviceIdentityTests {
 
         print("DeviceIdentity — shared file wins")
 
-        test("shared file wins over a divergent legacy default") {
-            let f = freshFileURL("wins"), d = freshDefaults("di.wins")
+        test("TAMPER GUARD (C1): mirror wins over a divergent shared file + restores it") {
+            let f = freshFileURL("tamper"), d = freshDefaults("di.tamper")
+            let plantedId = String(repeating: "0f", count: 32)
+            let mirrorId = String(repeating: "9c", count: 32)
+            // this user context has a proven identity...
+            d.set(mirrorId, forKey: "deviceId")
+            d.set(true, forKey: "deviceIdentityBound")
+            // ...and an attacker plants a well-formed shared file.
+            try! FileManager.default.createDirectory(at: f.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            try! JSONSerialization.data(withJSONObject: ["device_id": plantedId, "bound": false])
+                .write(to: f)
+            let id = DeviceIdentity.deviceId(fileURL: f, defaults: d)
+            eq(id, mirrorId, "mirror must win over a planted file")
+            eq(d.string(forKey: "deviceId"), mirrorId, "mirror untouched by the planted id")
+            // the shared file got RESTORED from the mirror
+            let restored = (try? JSONSerialization.jsonObject(with: Data(contentsOf: f))) as? [String: Any]
+            eq(restored?["device_id"] as? String, mirrorId, "shared file restored from mirror")
+            eq(restored?["bound"] as? Bool, true, "bound restored from mirror")
+        }
+
+        test("TAMPER GUARD (C1): isBound ignores a planted file's bound flag") {
+            let f = freshFileURL("tamperbound"), d = freshDefaults("di.tamperbound")
+            d.set(String(repeating: "9c", count: 32), forKey: "deviceId")
+            d.set(true, forKey: "deviceIdentityBound")
+            try! FileManager.default.createDirectory(at: f.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            try! JSONSerialization.data(withJSONObject: ["device_id": String(repeating: "0f", count: 32),
+                                                         "bound": false]).write(to: f)
+            eq(DeviceIdentity.isBound(fileURL: f, defaults: d), true,
+               "planted bound:false must not flip the login signal")
+        }
+
+        test("ADOPTION: a context with NO mirror adopts the shared file (2nd macOS user)") {
+            let f = freshFileURL("adopt"), d = freshDefaults("di.adopt")
             let fileId = String(repeating: "0f", count: 32)
-            let legacyId = String(repeating: "9c", count: 32)
-            // seed shared file directly
             try! FileManager.default.createDirectory(at: f.deletingLastPathComponent(),
                                                      withIntermediateDirectories: true)
             try! JSONSerialization.data(withJSONObject: ["device_id": fileId, "bound": true])
                 .write(to: f)
-            d.set(legacyId, forKey: "deviceId")
             let id = DeviceIdentity.deviceId(fileURL: f, defaults: d)
-            eq(id, fileId, "shared file must win")
-            eq(d.string(forKey: "deviceId"), fileId, "mirror re-syncs to the canonical id")
-            eq(d.bool(forKey: "deviceIdentityBound"), true, "bound mirror re-syncs too")
+            eq(id, fileId, "no-mirror context adopts the shared identity")
+            eq(d.string(forKey: "deviceId"), fileId, "mirror seeded from the shared file")
+            eq(d.bool(forKey: "deviceIdentityBound"), true, "bound mirror seeded too")
         }
 
         print("DeviceIdentity — mirror restore")

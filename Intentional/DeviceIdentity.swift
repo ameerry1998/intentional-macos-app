@@ -51,8 +51,23 @@ enum DeviceIdentity {
                          defaults: UserDefaults = .standard) -> String {
         lock.lock(); defer { lock.unlock() }
 
-        // 1. Shared file is the source of truth when readable.
+        // 1. Shared file is the source of truth when readable — UNLESS it
+        //    disagrees with this user's existing mirror. TAMPER GUARD
+        //    (security review C1, 2026-07-02): the file is world-writable, so a
+        //    well-formed but PLANTED file must never displace a proven local
+        //    identity (that would silently unbind enforcement). On mismatch the
+        //    mirror is authoritative: restore the file from it and log.
+        //    Adoption of the file is only for a context with NO mirror yet
+        //    (e.g. a second macOS user's first launch). Full hardening
+        //    (daemon-owned root:wheel file) is the PKG follow-up.
         if let shared = readShared(fileURL) {
+            if let mirror = defaults.string(forKey: legacyDeviceIdKey),
+               !mirror.isEmpty, mirror != shared.id {
+                writeShared(id: mirror, bound: defaults.bool(forKey: boundMirrorKey),
+                            fileURL: fileURL)
+                NSLog("⚠️ DeviceIdentity: shared-file id mismatch — restored from local mirror (possible tamper)")
+                return mirror
+            }
             defaults.set(shared.id, forKey: legacyDeviceIdKey)
             defaults.set(shared.bound, forKey: boundMirrorKey)
             return shared.id
@@ -81,7 +96,15 @@ enum DeviceIdentity {
     static func isBound(fileURL: URL = defaultSharedFileURL,
                         defaults: UserDefaults = .standard) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        if let shared = readShared(fileURL) { return shared.bound }
+        if let shared = readShared(fileURL) {
+            // Same tamper guard as deviceId(): a planted file (id mismatch vs
+            // this user's mirror) must not flip the login/bound signal.
+            if let mirror = defaults.string(forKey: legacyDeviceIdKey),
+               !mirror.isEmpty, mirror != shared.id {
+                return defaults.bool(forKey: boundMirrorKey)
+            }
+            return shared.bound
+        }
         return defaults.bool(forKey: boundMirrorKey)
     }
 
@@ -91,8 +114,11 @@ enum DeviceIdentity {
                          fileURL: URL = defaultSharedFileURL,
                          defaults: UserDefaults = .standard) {
         lock.lock(); defer { lock.unlock() }
-        let id = readShared(fileURL)?.id
-            ?? defaults.string(forKey: legacyDeviceIdKey)
+        // Mirror-first (same C1 tamper guard): never stamp the new bound state
+        // onto a planted file id.
+        let mirror = defaults.string(forKey: legacyDeviceIdKey)
+        let id = (mirror?.isEmpty == false ? mirror : nil)
+            ?? readShared(fileURL)?.id
             ?? generateId()
         writeShared(id: id, bound: bound, fileURL: fileURL)
         defaults.set(id, forKey: legacyDeviceIdKey)

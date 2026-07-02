@@ -2507,11 +2507,12 @@ class MainWindow: NSWindowController, WKScriptMessageHandler, WKUIDelegate {
                     self.appDelegate?.postLog("👋 Signed out this device (server revoked binding)")
                     self.loadCurrentPage()   // isLoggedIn now false → login.html
                 case .endpointMissing:
-                    // Backend slice not deployed yet — degrade to local-only
-                    // sign-out (token + binding cleared; server row untouched).
-                    backendClient.markSignedOut()
-                    self.appDelegate?.postLog("👋 Signed out locally (/devices/revoke returned 404 — endpoint not deployed)")
-                    self.loadCurrentPage()
+                    // Security review I1 (2026-07-02): the endpoint ships with
+                    // this release, so a 404 is NOT "not deployed" — it could be
+                    // a spoofed/proxied response. Never sign out locally while
+                    // the server row may still be bound; treat as failure.
+                    self.appDelegate?.postLog("⚠️ Sign-out refused — /devices/revoke 404 (unexpected post-deploy)")
+                    self.callJS("typeof showToast === 'function' && showToast('Sign out failed — server unreachable. Try again.', 'error')")
                 case .partnerUnlockRequired:
                     self.callJS("typeof showToast === 'function' && showToast('Ask your partner — signing out needs their code.', 'error')")
                 case .failure(let message):
