@@ -12990,8 +12990,8 @@ function openBlockEditor(blockId, event) {
     // Delete still allowed for past blocks (helps with testing)
   } else if (active) {
     document.getElementById('editor-start').disabled = true;
-    var delBtn = editor.querySelector('.block-editor-delete');
-    if (delBtn) delBtn.style.display = 'none';
+    // D6 (2026-06-30): Delete stays visible for ACTIVE blocks. Deleting one ends
+    // its running session via the schedule push (currentBlock clears → .off).
   }
 
   var calRect = document.getElementById('calendar-container').getBoundingClientRect();
@@ -13173,8 +13173,8 @@ function saveBlockEdit() {
 // block type segmented control + profile chips replaced by Intention picker.
 
 function deleteFocusBlock(blockId) {
-  var block = focusState.blocks.find(function(b) { return b.id === blockId; });
-  if (block && isBlockActive(block)) return;
+  // D6 (2026-06-30): active blocks are deletable. The schedule push clears
+  // currentBlock → the .off callback ends the block's running session.
   var isDraft = focusState.draftBlockId === blockId;
   if (isDraft) focusState.draftBlockId = null;
   focusState.blocks = focusState.blocks.filter(function(b) { return b.id !== blockId; });
