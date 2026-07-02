@@ -618,6 +618,138 @@ class BackendClient {
         }
     }
 
+    // MARK: - Accountability Mode (A2, spec 2026-06-30)
+    //
+    // Backend endpoints ship separately (intentional-backend migration 039) and
+    // may NOT be deployed yet. Every method here degrades gracefully — nil /
+    // false on 404, network error, or parse failure — and the caller falls back
+    // to the UserDefaults local mirror (AccountabilityMode.current()).
+
+    /// GET /accountability/mode — returns the account's mode string
+    /// ("solo" / "partner") or nil on any failure (incl. 404 pre-deploy).
+    func getAccountabilityMode() async -> String? {
+        let endpoint = "\(baseURL)/accountability/mode"
+        guard let url = URL(string: endpoint) else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard let http = response as? HTTPURLResponse, isSuccess(http.statusCode),
+                  let json = parseJSON(data),
+                  let mode = json["mode"] as? String, !mode.isEmpty else {
+                return nil
+            }
+            return mode
+        } catch {
+            let appDelegate = NSApplication.shared.delegate as? AppDelegate
+            appDelegate?.postLog("⚠️ getAccountabilityMode failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// PUT /accountability/mode body {"mode": mode} (+ "unlock_code" when the
+    /// partner→solo switch needs it). True on 2xx.
+    @discardableResult
+    func putAccountabilityMode(_ mode: String, unlockCode: String? = nil) async -> Bool {
+        let endpoint = "\(baseURL)/accountability/mode"
+        guard let url = URL(string: endpoint) else { return false }
+        var req = URLRequest(url: url)
+        req.httpMethod = "PUT"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        var body: [String: Any] = ["mode": mode]
+        if let unlockCode { body["unlock_code"] = unlockCode }
+        do {
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (_, response) = try await URLSession.shared.data(for: req)
+            return (response as? HTTPURLResponse).map { isSuccess($0.statusCode) } ?? false
+        } catch {
+            let appDelegate = NSApplication.shared.delegate as? AppDelegate
+            appDelegate?.postLog("⚠️ putAccountabilityMode(\(mode)) failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// POST /strict_mode/disable_request — start the solo 24h countdown to
+    /// disable Strict Mode. Returns the takes_effect_at date or nil on failure.
+    func requestStrictDisable() async -> Date? {
+        return await strictDisableCall(method: "POST", path: "/strict_mode/disable_request")
+    }
+
+    /// POST /strict_mode/disable_request/cancel — abort the pending countdown.
+    /// True on 2xx.
+    @discardableResult
+    func cancelStrictDisable() async -> Bool {
+        let endpoint = "\(baseURL)/strict_mode/disable_request/cancel"
+        guard let url = URL(string: endpoint) else { return false }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        do {
+            let (_, response) = try await URLSession.shared.data(for: req)
+            return (response as? HTTPURLResponse).map { isSuccess($0.statusCode) } ?? false
+        } catch {
+            let appDelegate = NSApplication.shared.delegate as? AppDelegate
+            appDelegate?.postLog("⚠️ cancelStrictDisable failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// GET /strict_mode/disable_request — the active pending countdown's
+    /// takes_effect_at, or nil when none is pending (or on any failure).
+    func getStrictDisable() async -> Date? {
+        return await strictDisableCall(method: "GET", path: "/strict_mode/disable_request")
+    }
+
+    /// Shared GET/POST for the strict-disable countdown endpoints: both return
+    /// {"takes_effect_at": "<ISO8601>"} when a request is active.
+    private func strictDisableCall(method: String, path: String) async -> Date? {
+        let endpoint = "\(baseURL)\(path)"
+        guard let url = URL(string: endpoint) else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard let http = response as? HTTPURLResponse, isSuccess(http.statusCode),
+                  let json = parseJSON(data),
+                  let ts = json["takes_effect_at"] as? String else {
+                return nil
+            }
+            return ISO8601Tolerant.parse(ts)
+        } catch {
+            let appDelegate = NSApplication.shared.delegate as? AppDelegate
+            appDelegate?.postLog("⚠️ \(method) \(path) failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// POST /bedtime/emergency_unlock — solo-mode once-a-month bedtime escape
+    /// hatch. Returns (used, remaining) on success; nil on 409 (already used
+    /// this month) or any other failure.
+    func postEmergencyUnlock() async -> (used: Int, remaining: Int)? {
+        let endpoint = "\(baseURL)/bedtime/emergency_unlock"
+        guard let url = URL(string: endpoint) else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue(deviceId, forHTTPHeaderField: "X-Device-ID")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard let http = response as? HTTPURLResponse, isSuccess(http.statusCode),
+                  let json = parseJSON(data),
+                  let used = json["used"] as? Int,
+                  let remaining = json["remaining"] as? Int else {
+                return nil
+            }
+            return (used: used, remaining: remaining)
+        } catch {
+            let appDelegate = NSApplication.shared.delegate as? AppDelegate
+            appDelegate?.postLog("⚠️ postEmergencyUnlock failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     // MARK: - Close-the-Noise Sweep (cloud tab scoring)
 
     /// POST /sweep/score — score open browser tabs against the focus intent

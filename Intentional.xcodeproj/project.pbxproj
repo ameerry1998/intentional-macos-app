@@ -100,6 +100,7 @@
 		BD00013700000000000001 /* SegmentCommitment.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00013800000000000001 /* SegmentCommitment.swift */; };
 		BD00013900000000000001 /* SegmentCommitmentStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00014000000000000001 /* SegmentCommitmentStore.swift */; };
 		BD00014300000000000001 /* PlanningMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00014200000000000001 /* PlanningMode.swift */; };
+		BD00014700000000000001 /* AccountabilityMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00014600000000000001 /* AccountabilityMode.swift */; };
 		BD00014400000000000001 /* CommitChipsBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00014500000000000001 /* CommitChipsBuilder.swift */; };
 		BD00013100000000000001 /* ActivityTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00013200000000000001 /* ActivityTracker.swift */; };
 		BD00011D00000000000001 /* CoachSuppression.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD00011E00000000000001 /* CoachSuppression.swift */; };
@@ -263,6 +264,7 @@
 		BD00013800000000000001 /* SegmentCommitment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SegmentCommitment.swift; sourceTree = "<group>"; };
 		BD00014000000000000001 /* SegmentCommitmentStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SegmentCommitmentStore.swift; sourceTree = "<group>"; };
 		BD00014200000000000001 /* PlanningMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningMode.swift; sourceTree = "<group>"; };
+		BD00014600000000000001 /* AccountabilityMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountabilityMode.swift; sourceTree = "<group>"; };
 		BD00014500000000000001 /* CommitChipsBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommitChipsBuilder.swift; sourceTree = "<group>"; };
 		BD00013200000000000001 /* ActivityTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityTracker.swift; sourceTree = "<group>"; };
 		BD00011E00000000000001 /* CoachSuppression.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachSuppression.swift; sourceTree = "<group>"; };
@@ -394,6 +396,7 @@
 				BD00013800000000000001 /* SegmentCommitment.swift */,
 				BD00014000000000000001 /* SegmentCommitmentStore.swift */,
 				BD00014200000000000001 /* PlanningMode.swift */,
+				BD00014600000000000001 /* AccountabilityMode.swift */,
 				BD00014500000000000001 /* CommitChipsBuilder.swift */,
 				BD00013200000000000001 /* ActivityTracker.swift */,
 				BD00011E00000000000001 /* CoachSuppression.swift */,
@@ -683,6 +686,7 @@
 				BD00013700000000000001 /* SegmentCommitment.swift in Sources */,
 				BD00013900000000000001 /* SegmentCommitmentStore.swift in Sources */,
 				BD00014300000000000001 /* PlanningMode.swift in Sources */,
+				BD00014700000000000001 /* AccountabilityMode.swift in Sources */,
 				BD00014400000000000001 /* CommitChipsBuilder.swift in Sources */,
 				BD00013100000000000001 /* ActivityTracker.swift in Sources */,
 				BD00011D00000000000001 /* CoachSuppression.swift in Sources */,

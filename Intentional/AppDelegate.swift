@@ -113,6 +113,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // on a sibling device (e.g. iPhone) appears here automatically.
     var partnerSyncService: PartnerSyncService?
 
+    /// One-shot observer for the FIRST live partner-status resolution — runs
+    /// the AccountabilityMode D8 migration (needs live partner data) then the
+    /// backend reconcile. Removed after it fires. (A2, spec 2026-06-30.)
+    private var accountabilityMigrationObserver: NSObjectProtocol?
+
     // Blocking Profiles & Focus Sessions (Puck integration)
     var blockingProfileManager: BlockingProfileManager?
 
@@ -599,6 +604,45 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // didn't learn about a partner set on the user's iPhone.
         partnerSyncService = PartnerSyncService.shared
         partnerSyncService?.configure(appDelegate: self, backendClient: backendClient!)
+
+        // Accountability mode (A2): D8 one-shot migration + backend reconcile.
+        // Deliberately waits for the FIRST live /partner/status resolution
+        // (.partnerSyncDidUpdate only fires on a successful pull) so the
+        // migration decides from live values, not a stale local cache. The
+        // migration itself is idempotent via its receipt key, so if the app
+        // quits before the first pull it simply runs on a later launch.
+        // Observer registered BEFORE start() so the launch pull can't race it.
+        accountabilityMigrationObserver = NotificationCenter.default.addObserver(
+            forName: .partnerSyncDidUpdate,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self else { return }
+            if let obs = self.accountabilityMigrationObserver {
+                NotificationCenter.default.removeObserver(obs)
+                self.accountabilityMigrationObserver = nil
+            }
+            let confirmed = (note.userInfo?["partnerConsentStatus"] as? String) == "confirmed"
+            AccountabilityMode.migrateIfNeeded(
+                partnerConfirmed: confirmed,
+                strictOn: UserDefaults.standard.bool(forKey: "strictModeEnabled"))
+            self.postLog("🔐 AccountabilityMode after D8 migration: \(AccountabilityMode.current()?.rawValue ?? "unset") (partnerConfirmed=\(confirmed))")
+
+            // Fire-and-forget backend reconcile — remote wins when present,
+            // else push local. Backend endpoints may not be deployed yet
+            // (they ship separately); both calls degrade to nil/false.
+            Task { [weak self] in
+                if let remote = await self?.backendClient?.getAccountabilityMode(),
+                   let m = AccountabilityMode(rawValue: remote) {
+                    AccountabilityMode.set(m)
+                    self?.postLog("🔐 AccountabilityMode reconciled from backend: \(m.rawValue)")
+                } else if let local = AccountabilityMode.current() {
+                    let pushed = await self?.backendClient?.putAccountabilityMode(local.rawValue) ?? false
+                    self?.postLog("🔐 AccountabilityMode push local→backend (\(local.rawValue)): \(pushed ? "ok" : "unavailable — local mirror stays authoritative")")
+                }
+            }
+        }
+
         partnerSyncService?.start()
         postLog("👥 PartnerSyncService started")
 
